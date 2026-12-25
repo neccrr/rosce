@@ -66,6 +66,7 @@ local TOPICS = {
 
 local MARGIN = 10
 local ROBLOX_BAR = 58 -- Roblox's own buttons sit in the top corners
+local BAR_WIDTH = 600
 local LEFT_WIDTH = 270
 local RIGHT_WIDTH = 330
 
@@ -125,7 +126,7 @@ local function topBar(parent: Instance, view: View): any
 		Name = "TopBar",
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, MARGIN),
-		Size = UDim2.fromOffset(470, 44),
+		Size = UDim2.fromOffset(BAR_WIDTH, 44),
 		Parent = parent,
 	}, { Make.padding(14, 4) })
 	local position = if start.total > 1 then `{start.position}/{start.total} · ` else ""
@@ -272,75 +273,43 @@ local function checklistPanel(parent: Instance, view: View, actions: Actions)
 	restoreScroll(view, `checklist {nextStep.id}`, scroll)
 end
 
-local function menuColumn(parent: Instance, view: View, actions: Actions)
-	local column = Make.new("Frame", {
+-- Everything to press sits in the middle: Roblox's own buttons and chat are on the
+-- left, and its player list is on the right.
+local function menuRow(parent: Instance, view: View, actions: Actions)
+	local row = Make.new("Frame", {
 		Name = "Menu",
 		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -MARGIN, 0, MARGIN),
-		Size = UDim2.fromOffset(RIGHT_WIDTH, 40),
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, MARGIN + 50),
+		Size = UDim2.fromOffset(BAR_WIDTH, 38),
 		Parent = parent,
 	}, {
 		Make.list({ FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6) }),
 	})
-	local finishing, leaving = view.confirming == "finish", view.confirming == "leave"
-	local function add(
-		order: number,
-		name: string,
-		text: string,
-		width: number,
-		style: string?,
-		act: () -> ()
-	)
+	local order = 0
+	local function add(name: string, text: string, width: number, style: string?, act: () -> ())
+		order += 1
 		Make.button(text, style, act, {
 			Name = name,
 			Size = UDim2.new(width, -5, 1, 0),
 			TextSize = Theme.small,
 			LayoutOrder = order,
-			Parent = column,
+			Parent = row,
 		})
 	end
-	add(1, "Language", "ID/EN", 0.22, nil, actions.toggleLanguage)
-	add(
-		2,
-		"Leave",
-		Locale.get(if leaving then "confirmLeave" else "leave"),
-		0.36,
-		if leaving then "danger" else nil,
-		actions.leave
-	)
-	add(
-		3,
-		"Finish",
-		Locale.get(if finishing then "confirmFinish" else "finishStation"),
-		0.42,
-		"primary",
-		actions.finish
-	)
-
-	local tabs = Make.new("Frame", {
-		Name = "Tabs",
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -MARGIN, 0, MARGIN + 46),
-		Size = UDim2.fromOffset(RIGHT_WIDTH, 38),
-		Parent = parent,
-	}, {
-		Make.list({ FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6) }),
-	})
 	local names: { Panel } = { "talk", "notes", "answers" }
-	for index, name in names do
+	for _, name in names do
 		local open = view.panel == name
-		Make.button(Locale.get(name), if open then "primary" else nil, function()
+		add(name, Locale.get(name), 0.17, if open then "primary" else nil, function()
 			actions.openPanel(if open then nil else name)
-		end, {
-			Name = name,
-			Size = UDim2.new(1 / 3, -4, 1, 0),
-			TextSize = Theme.small,
-			LayoutOrder = index,
-			Parent = tabs,
-		})
+		end)
 	end
+	local finishing, leaving = view.confirming == "finish", view.confirming == "leave"
+	add("Language", "ID/EN", 0.11, nil, actions.toggleLanguage)
+	local leave = Locale.get(if leaving then "confirmLeave" else "leave")
+	add("Leave", leave, 0.18, if leaving then "danger" else nil, actions.leave)
+	local finish = Locale.get(if finishing then "confirmFinish" else "finishStation")
+	add("Finish", finish, 0.2, "primary", actions.finish)
 end
 
 local function talkPanel(scroll: Instance, view: View, actions: Actions)
@@ -562,9 +531,9 @@ local function sidePanel(parent: Instance, view: View, actions: Actions)
 		Name = "SidePanel",
 		BackgroundTransparency = 0.04,
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -MARGIN, 0, MARGIN + 92),
-		-- Stops above the jump button on phones.
-		Size = UDim2.new(0, RIGHT_WIDTH, 0.62, 0),
+		-- Below the player list, and above the jump button on phones.
+		Position = UDim2.new(1, -MARGIN, 0.25, 0),
+		Size = UDim2.new(0, RIGHT_WIDTH, 0.55, 0),
 		Parent = parent,
 	}, { Make.padding(10) })
 	local scroll = Make.scroll({ Name = "PanelScroll", Size = UDim2.fromScale(1, 1) })
@@ -678,11 +647,11 @@ end
 local TONES: { [string]: Color3 } =
 	{ good = Theme.good, warn = Theme.warn, bad = Theme.bad, info = Theme.ink }
 
-function Hud.toast(parent: Instance, text: string, tone: string)
+function Hud.toast(parent: Instance, text: string, tone: string, top: number)
 	Make.panel({
 		Name = "Toast",
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, MARGIN + 50),
+		Position = UDim2.new(0.5, 0, 0, top),
 		Size = UDim2.fromOffset(470, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 0.04,
@@ -702,11 +671,11 @@ end
 function Hud.render(parent: Instance, view: View, actions: Actions): any
 	local timer = topBar(parent, view)
 	checklistPanel(parent, view, actions)
-	menuColumn(parent, view, actions)
+	menuRow(parent, view, actions)
 	sidePanel(parent, view, actions)
 	hotbar(parent, view, actions)
 	if view.toast then
-		Hud.toast(parent, view.toast.text(), view.toast.tone)
+		Hud.toast(parent, view.toast.text(), view.toast.tone, MARGIN + 94)
 	end
 	return timer
 end

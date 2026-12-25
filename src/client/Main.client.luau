@@ -1,10 +1,9 @@
 --!strict
 -- Decides what is on screen, and connects the room, the interface and the server.
--- Roblox's own character, camera and touch controls do the walking.
+-- Roblox's own character, camera, touch controls, chat and player list stay as they are.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local StarterGui = game:GetService("StarterGui")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
@@ -69,13 +68,6 @@ local function updateScale()
 end
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateScale)
 updateScale()
-
--- Chat and the player list would sit on top of the station panels.
-local function setRobloxPanels(visible: boolean)
-	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, visible)
-	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, visible)
-end
-StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
 
 local render: () -> ()
 
@@ -285,9 +277,9 @@ local function renderWalking()
 		if goal.total > 1 then
 			text = `{Locale.get("stationCount", goal.position, goal.total)}\n{text}`
 		end
-		Hud.toast(root, text, "info")
+		Hud.toast(root, text, "info", 60)
 	else
-		Hud.toast(root, Locale.get("welcome"), "info")
+		Hud.toast(root, Locale.get("welcome"), "info", 60)
 	end
 	Make.button(Locale.get(if goal then "leave" else "menu"), if goal then nil else "primary", function()
 		if goal then
@@ -298,9 +290,9 @@ local function renderWalking()
 		end
 	end, {
 		Name = if goal then "Leave" else "OpenMenu",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -10, 0, 10),
-		Size = UDim2.fromOffset(130, 44),
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 10),
+		Size = UDim2.fromOffset(160, 44),
 		Parent = root,
 	})
 end
@@ -379,7 +371,6 @@ local function closeStation()
 	PatientController.clear()
 	SelfController.clear()
 	view = nil
-	setRobloxPanels(true)
 end
 
 local function shuffled<T>(list: { T }): { T }
@@ -431,7 +422,6 @@ local function onStationStarted(start: Types.StationStart)
 			render()
 		end)
 	end
-	setRobloxPanels(false)
 	render()
 end
 

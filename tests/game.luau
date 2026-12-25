@@ -98,7 +98,7 @@ return function(test, equal)
 		local furniture = room(start.station).Furniture
 		if action.type == "Say" then
 			if not gui:FindFirstChild("Topics", true) then
-				press("talk", gui.Tabs)
+				press("talk", gui.Menu)
 			end
 			for _, line in checklist.dialogue do
 				if line.id == action.choice then
@@ -239,7 +239,7 @@ return function(test, equal)
 		local start = begin("Thorax") -- an examiner also starts practice without the menu
 		local patient = room("Thorax").LocalPatient.Patient
 		local before = patient.Head.CFrame.Position
-		press("talk", gui.Tabs)
+		press("talk", gui.Menu)
 		press("topic_position")
 		press("stand")
 		assert((patient.Head.CFrame.Position - before).Magnitude > 1, "head moved")

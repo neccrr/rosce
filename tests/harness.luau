@@ -136,7 +136,6 @@ end)
 method("DataModel", "BindToClose", function(_, callback)
 	harness.onClose = callback
 end)
-method("StarterGui", "SetCoreGuiEnabled", function() end)
 method("PhysicsService", "RegisterCollisionGroup", function() end)
 method("PhysicsService", "CollisionGroupSetCollidable", function() end)
 -- Nothing is laid out here, so interface elements get a fixed size.

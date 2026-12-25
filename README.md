@@ -26,7 +26,7 @@ A Roblox game for first-year medical students to practise the OSCE, a clinical s
 5. Wash your hands at the sink or the hand rub.
 6. Fill in what you found under **Answers**, then press **Finish**.
 
-On a phone, tap the prompts and points instead.
+On a phone, tap the prompts and points instead. Your avatar, movement, jumping, camera, chat, player list and the Roblox menu work as in any other Roblox game.
 
 ## Play it without installing anything but Studio
 
