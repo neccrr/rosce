@@ -1,35 +1,41 @@
 --!strict
--- Decides which screen is shown and connects it to the server.
+-- Decides what is on screen, and connects the room, the interface and the server.
+-- Roblox's own character, camera and touch controls do the walking.
 
-local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterGui = game:GetService("StarterGui")
+local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Client = script.Parent
 
-local CameraController = require(Client.Controllers.CameraController)
 local Hud = require(Client.UI.Hud)
 local Lobby = require(Client.UI.Lobby)
 local Locale = require(Client.Controllers.Locale)
 local Make = require(Client.UI.Make)
+local PatientController = require(Client.Controllers.PatientController)
+local Places = require(Shared.Content.Places) :: any
 local Remotes = require(Shared.Remotes)
 local Results = require(Client.UI.Results)
-local TargetController = require(Client.Controllers.TargetController)
+local RoomController = require(Client.Controllers.RoomController)
+local SelfController = require(Client.Controllers.SelfController)
 local Theme = require(Client.UI.Theme)
 local Types = require(Shared.Types)
 
 local CONFIRM_SECONDS = 3
 local LOW_TIME = 60
-local MAX_READINGS = 60
+local MAX_NOTES = 80
 local DESIGN_SIZE = Vector2.new(1280, 720)
 
-type Screen = "lobby" | "station" | "card" | "report"
+-- "walk" is free walking, with or without a room to go to.
+type Screen = "menu" | "walk" | "station" | "card" | "report"
+type Destination = { mode: Types.Mode, station: string, position: number, total: number }
 
-local screen: Screen = "lobby"
+local screen: Screen = "menu"
 local lobbyState: Types.LobbyState? = nil
+local destination: Destination? = nil
 local view: Hud.View? = nil
 local card: Types.ScoreCard? = nil
 local cardHasNext = false
@@ -39,6 +45,7 @@ local timerLabel: any = nil
 local gui = Make.new("ScreenGui", {
 	Name = "OsceGui",
 	ResetOnSpawn = false,
+	IgnoreGuiInset = true,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	Parent = Players.LocalPlayer:WaitForChild("PlayerGui"),
 })
@@ -56,21 +63,19 @@ local function updateScale()
 	if size.X <= 0 or size.Y <= 0 then
 		return
 	end
-	local scale = math.clamp(math.min(size.X / DESIGN_SIZE.X, size.Y / DESIGN_SIZE.Y), 0.7, 1.5)
+	local scale = math.clamp(math.min(size.X / DESIGN_SIZE.X, size.Y / DESIGN_SIZE.Y), 0.65, 1.5)
 	uiScale.Scale = scale
 	root.Size = UDim2.fromScale(1 / scale, 1 / scale)
 end
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateScale)
 updateScale()
 
--- The menu does all the moving, and the thumbstick and jump button would cover it.
-GuiService.TouchControlsEnabled = false
-
--- Chat and the player list sit on top of the station panels.
+-- Chat and the player list would sit on top of the station panels.
 local function setRobloxPanels(visible: boolean)
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, visible)
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, visible)
 end
+StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
 
 local render: () -> ()
 
@@ -78,27 +83,121 @@ local function send(name: string, ...: any)
 	Remotes.get(name):FireServer(...)
 end
 
-local function toggleLanguage()
-	Locale.toggle()
-	render()
+local function perform(action: any)
+	send("PerformAction", action)
 end
 
-local function selectedTool(current: Hud.View): Types.Tool?
+local function stationList(): { { id: string, title: Types.Text, available: boolean } }
+	return if lobbyState then lobbyState.stations else {}
+end
+
+local function titleOf(station: string): string
+	for _, entry in stationList() do
+		if entry.id == station then
+			return Locale.pick(entry.title)
+		end
+	end
+	return station
+end
+
+-- Offers only the prompts that do something now.
+local function updatePrompts()
+	local prompt = RoomController.setPrompt
+	local free = screen == "walk" or screen == "menu"
+	local playing = if view then view.start.station else nil
+	prompt(
+		"Hall:Reception",
+		if free and not destination
+			then { action = Locale.get("promptReception"), object = Locale.get("receptionist") }
+			else nil
+	)
+	for _, entry in stationList() do
+		local id = entry.id
+		local running = playing == id
+		local examiner: RoomController.Prompt? = nil
+		if running then
+			examiner = { action = Locale.get("promptAnswers"), object = Locale.get("examiner") }
+		elseif free and destination and destination.station == id then
+			examiner = { action = Locale.get("promptBegin"), object = Locale.get("examiner") }
+		elseif free and not destination and entry.available then
+			examiner = { action = Locale.get("promptPractice"), object = Locale.get("examiner") }
+		end
+		prompt(`{id}:Examiner`, examiner)
+		local wash = Locale.get("promptWash")
+		prompt(`{id}:Sink`, if running then { action = wash, object = Locale.get("sink") } else nil)
+		prompt(`{id}:HandRub`, if running then { action = wash, object = Locale.get("handRub") } else nil)
+	end
+	prompt(
+		"Patient",
+		if playing then { action = Locale.get("promptTalk"), object = Locale.get("patient") } else nil
+	)
+end
+
+local function toolById(current: Hud.View, id: string?): Types.Tool?
 	for _, tool in current.start.tools do
-		if tool.id == current.tool then
+		if tool.id == id then
 			return tool
 		end
 	end
 	return nil
 end
 
-local function useTool(tool: Types.Tool, target: string)
-	send("PerformAction", { type = tool.action, tool = tool.id, technique = tool.technique, target = target })
+local function includes(value: any, id: string): boolean
+	return value == id or (type(value) == "table" and table.find(value, id) ~= nil)
 end
 
-local function focusCamera(current: Hud.View)
-	local name = if current.closeUp then "CameraTorso" else "CameraWhole"
-	CameraController.focus(TargetController.getCamera(current.start.station, name))
+-- Draws the points for the chosen tool.
+local function showPoints(current: Hud.View)
+	local tool = toolById(current, current.tool)
+	if not tool then
+		PatientController.hidePoints()
+		return
+	end
+	local nextStep = Hud.nextStep(current)
+	local isNext = if nextStep
+		then function(id: string): boolean
+			local action = nextStep.action
+			if tool.moves then
+				return action.type == "MoveJoint" and action.joint == id and action.style == tool.id
+			end
+			return action.type == "UseTool" and action.tool == tool.id and includes(action.target, id)
+		end
+		else nil
+	PatientController.showPoints(tool.moves, isNext, function(id)
+		if tool.moves then
+			current.joint = id
+			current.panel = "joint"
+			render()
+		else
+			perform({ type = "UseTool", tool = tool.id, target = id })
+		end
+	end)
+end
+
+local function pickTool(current: Hud.View, tool: Types.Tool, messageKey: string?)
+	if tool.instant then
+		perform({ type = "UseTool", tool = tool.id, target = tool.instant })
+		return
+	end
+	current.tool = tool.id
+	SelfController.hold(tool.id)
+	local key = messageKey or (if tool.moves then "pickJoint" else "pickTarget")
+	current.toast = {
+		tone = "info",
+		text = function()
+			return Locale.get(key, Locale.pick(tool.name))
+		end,
+	}
+	showPoints(current)
+	render()
+end
+
+local function toggleLanguage()
+	Locale.toggle()
+	if view then
+		showPoints(view)
+	end
+	render()
 end
 
 -- The first press asks for confirmation; a second press within a few seconds acts.
@@ -120,33 +219,35 @@ end
 
 local function hudActions(current: Hud.View): Hud.Actions
 	return {
-		setTab = function(tab)
-			current.tab = tab
+		openPanel = function(panel)
+			current.panel = panel
+			render()
+		end,
+		setTopic = function(topic)
+			current.topic = topic
+			render()
+		end,
+		toggleChecklist = function()
+			current.checklistOpen = not current.checklistOpen
 			render()
 		end,
 		pickTool = function(tool)
-			if tool.instant then
-				useTool(tool, tool.targets[1])
-				return
-			end
-			current.tool = tool.id
-			current.toast = {
-				tone = "info",
-				text = function()
-					return Locale.get("pickTarget", Locale.pick(tool.name))
-				end,
-			}
-			TargetController.show(tool.targets)
-			render()
+			pickTool(current, tool)
 		end,
-		setCloseUp = function(closeUp)
-			current.closeUp = closeUp
-			focusCamera(current)
-			render()
+		takeOff = function(item)
+			perform({ type = "Remove", item = item })
+		end,
+		moveJoint = function(movement)
+			perform({
+				type = "MoveJoint",
+				joint = current.joint,
+				movement = movement,
+				style = current.tool,
+			})
 		end,
 		say = function(choice)
 			current.spoken[choice] = true
-			send("PerformAction", { type = "Say", choice = choice })
+			perform({ type = "Say", choice = choice })
 		end,
 		draft = function(field, text)
 			current.drafts[field] = text
@@ -157,7 +258,7 @@ local function hudActions(current: Hud.View): Hud.Actions
 				render()
 				return
 			end
-			send("PerformAction", { type = "Answer", field = field, value = value })
+			perform({ type = "Answer", field = field, value = value })
 		end,
 		finish = function()
 			confirmThen(current, "finish", function()
@@ -177,6 +278,33 @@ local function leaveSession()
 	send("LeaveSession")
 end
 
+local function renderWalking()
+	local goal = destination
+	if goal then
+		local text = Locale.get("goToRoom", RoomController.number(goal.station), titleOf(goal.station))
+		if goal.total > 1 then
+			text = `{Locale.get("stationCount", goal.position, goal.total)}\n{text}`
+		end
+		Hud.toast(root, text, "info")
+	else
+		Hud.toast(root, Locale.get("welcome"), "info")
+	end
+	Make.button(Locale.get(if goal then "leave" else "menu"), if goal then nil else "primary", function()
+		if goal then
+			leaveSession()
+		else
+			screen = "menu"
+			render()
+		end
+	end, {
+		Name = if goal then "Leave" else "OpenMenu",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -10, 0, 10),
+		Size = UDim2.fromOffset(130, 44),
+		Parent = root,
+	})
+end
+
 function render()
 	for _, child in root:GetChildren() do
 		if child ~= uiScale then
@@ -187,6 +315,8 @@ function render()
 
 	if screen == "station" and view then
 		timerLabel = Hud.render(root, view, hudActions(view))
+	elseif screen == "walk" then
+		renderWalking()
 	elseif screen == "card" and card then
 		local shown = card
 		local buttons: { Results.Button } =
@@ -229,13 +359,27 @@ function render()
 				send("StartSession", "Exam")
 			end,
 			toggleLanguage = toggleLanguage,
+			close = function()
+				screen = "walk"
+				render()
+			end,
 		})
 	end
+	updatePrompts()
 end
 
 local function closeStation()
-	TargetController.detach()
+	local current = view
+	if current then
+		for tool in current.held do
+			RoomController.setVisible(current.start.station, tool, true)
+		end
+	end
+	RoomController.forgetPrompt("Patient")
+	PatientController.clear()
+	SelfController.clear()
 	view = nil
+	setRobloxPanels(true)
 end
 
 local function shuffled<T>(list: { T }): { T }
@@ -253,34 +397,45 @@ local function onStationStarted(start: Types.StationStart)
 	start.dialogue = shuffled(start.dialogue)
 	local current: Hud.View = {
 		start = start,
-		tab = "talk",
+		panel = nil,
+		topic = "opening",
+		joint = nil,
+		checklistOpen = true,
 		tool = nil,
-		closeUp = false,
+		held = {},
+		worn = {},
 		ticks = 0,
 		progress = {},
 		display = start.display,
-		readings = {},
+		notes = {},
 		spoken = {},
 		drafts = {},
 		answerStatus = {},
-		toast = nil,
+		toast = {
+			tone = "info",
+			text = function()
+				return Locale.pick(start.intro)
+			end,
+		},
 		confirming = nil,
 		scroll = {},
 	}
 	view = current
+	destination = nil
 	screen = "station"
-	TargetController.attach(start.station, function(target)
-		local tool = selectedTool(current)
-		if tool then
-			useTool(tool, target)
-		end
-	end)
-	focusCamera(current)
+	RoomController.guideTo(nil, "")
+	local spot = PatientController.show(start, RoomController.room(start.station))
+	if spot then
+		RoomController.addPrompt(spot, "Patient", function()
+			current.panel = "talk"
+			render()
+		end)
+	end
 	setRobloxPanels(false)
 	render()
 end
 
-local TOAST_TONES = { correct = "good", outOfOrder = "warn", wrong = "bad" }
+local TOAST_TONES = { correct = "good", outOfOrder = "warn", wrong = "bad", blocked = "warn" }
 local STATUS_KEYS = {
 	correct = "statusCorrect",
 	outOfOrder = "statusOutOfOrder",
@@ -288,6 +443,18 @@ local STATUS_KEYS = {
 	wrong = "statusWrong",
 	noted = "statusNoted",
 }
+
+-- What a note in the notebook is about.
+local function labelFor(current: Hud.View, action: Types.Action): Types.Text
+	local tool = toolById(current, action.tool or action.style)
+	local place = if action.type == "MoveJoint"
+		then Places[action.joint .. "Joint"]
+		else Places[action.target]
+	if tool and place then
+		return { ID = `{tool.name.ID}: {place.ID}`, EN = `{tool.name.EN}: {place.EN}` }
+	end
+	return place or { ID = "", EN = "" }
+end
 
 local function onActionResult(result: Types.ActionResult)
 	local current = view
@@ -298,13 +465,33 @@ local function onActionResult(result: Types.ActionResult)
 	current.display = result.display
 	current.progress = result.progress or current.progress
 	local action = result.action
-	if action and action.type == "Answer" and action.field then
-		current.answerStatus[action.field] = result.status
+	local room = result.room
+	if room then
+		current.worn = room.worn
+		SelfController.wear(room.worn)
+		if action and action.type == "Say" then
+			PatientController.apply(room)
+		end
 	end
-	local reading = result.reading
-	if reading then
-		table.insert(current.readings, 1, { reading = reading, status = result.status })
-		current.readings[MAX_READINGS + 1] = nil
+	local reading, message = result.reading, result.message
+	if action and action.type == "Answer" then
+		current.answerStatus[action.field] = result.status
+	elseif
+		action
+		and (action.type == "UseTool" or action.type == "MoveJoint")
+		and result.status ~= "blocked"
+		and (reading or message)
+	then
+		table.insert(current.notes, 1, {
+			label = if reading then reading.label else labelFor(current, action),
+			text = message,
+			reading = reading,
+			status = result.status,
+		})
+		current.notes[MAX_NOTES + 1] = nil
+	end
+	if action and action.type == "MoveJoint" then
+		PatientController.move(`{action.joint}:{action.movement}`, result.limited == true)
 	end
 
 	local isTalk = action ~= nil and action.type == "Say"
@@ -312,10 +499,8 @@ local function onActionResult(result: Types.ActionResult)
 		tone = TOAST_TONES[result.status] or "info",
 		text = function()
 			local parts = {}
-			if isTalk and result.message then
-				table.insert(parts, `{current.start.patient.name}: "{Locale.pick(result.message)}"`)
-			elseif result.message then
-				table.insert(parts, Locale.pick(result.message))
+			if message then
+				table.insert(parts, if isTalk then `“{Locale.pick(message)}”` else Locale.pick(message))
 			end
 			if reading then
 				table.insert(
@@ -324,20 +509,87 @@ local function onActionResult(result: Types.ActionResult)
 				)
 			end
 			-- "Noted" adds nothing when there is already something to read.
-			if result.status ~= "noted" or #parts == 0 then
-				table.insert(parts, 1, Locale.get(STATUS_KEYS[result.status]))
+			local key = STATUS_KEYS[result.status]
+			if key and (result.status ~= "noted" or #parts == 0) then
+				table.insert(parts, 1, Locale.get(key))
 			end
 			return table.concat(parts, "\n")
 		end,
 	}
+	showPoints(current)
 	render()
 end
 
+-- Clicks on equipment in a room.
+local function onUse(station: string, kind: string, name: string)
+	local current = view
+	if not current or current.start.station ~= station then
+		return
+	end
+	if kind == "Tool" then
+		local tool = toolById(current, name)
+		if tool and not current.held[name] then
+			current.held[name] = true
+			RoomController.setVisible(station, name, false)
+			pickTool(current, tool, "pickedUp")
+		end
+	elseif kind == "Item" then
+		perform({ type = "Equip", item = name })
+	elseif kind == "Wash" then
+		perform({ type = "UseTool", tool = name, target = "OwnHands" })
+	else
+		perform({ type = "UseTool", tool = "Hand", target = name })
+	end
+end
+
+local function onPlace(station: string?, place: string)
+	if place == "Reception" then
+		screen = "menu"
+		render()
+	elseif not station then
+		return
+	elseif place == "Examiner" then
+		if view then
+			view.panel = "answers"
+			render()
+		else
+			if not destination then
+				send("StartSession", "Practice", station)
+			end
+			send("BeginStation")
+		end
+	else
+		onUse(station, "Wash", place)
+	end
+end
+
+-- Number keys pick tools.
+UserInputService.InputBegan:Connect(function(input, handled)
+	local current = view
+	if handled or not current or screen ~= "station" then
+		return
+	end
+	local number = input.KeyCode.Value - Enum.KeyCode.One.Value + 1
+	local tool = if number >= 1 and number <= 9 then Hud.tools(current)[number] else nil
+	if tool then
+		pickTool(current, tool)
+	end
+end)
+
 Remotes.get("LobbyState").OnClientEvent:Connect(function(state)
 	lobbyState = state
-	if screen == "lobby" then
+	if screen == "menu" or screen == "walk" then
 		render()
 	end
+end)
+Remotes.get("GoToRoom").OnClientEvent:Connect(function(mode, station, position, total)
+	destination = { mode = mode, station = station, position = position, total = total }
+	RoomController.guideTo(
+		station,
+		`{Locale.get("roomLabel", RoomController.number(station))}: {titleOf(station)}`
+	)
+	screen = "walk"
+	render()
 end)
 Remotes.get("StationStarted").OnClientEvent:Connect(onStationStarted)
 Remotes.get("ActionResult").OnClientEvent:Connect(onActionResult)
@@ -354,12 +606,21 @@ Remotes.get("ExamReport").OnClientEvent:Connect(function(newReport)
 end)
 Remotes.get("SessionEnded").OnClientEvent:Connect(function()
 	closeStation()
-	CameraController.release()
-	setRobloxPanels(true)
-	screen = "lobby"
+	destination = nil
+	RoomController.guideTo(nil, "")
+	screen = "walk"
 	render()
 end)
+Players.LocalPlayer.CharacterAdded:Connect(function(character)
+	-- A new character starts without the protective equipment that is still worn.
+	SelfController.clear()
+	if view then
+		character:WaitForChild("Head")
+		SelfController.wear(view.worn)
+	end
+end)
 
+RoomController.connect(onUse, onPlace)
 render()
 send("ClientReady")
 

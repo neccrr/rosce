@@ -12,6 +12,7 @@ export type Actions = {
 	practice: (station: string) -> (),
 	exam: () -> (),
 	toggleLanguage: () -> (),
+	close: () -> (),
 }
 
 local Lobby = {}
@@ -53,21 +54,21 @@ function Lobby.render(parent: Instance, state: Types.LobbyState?, actions: Actio
 		Size = UDim2.new(1, -40, 1, -24),
 		Parent = parent,
 	}, {
-		Make.new("UISizeConstraint", { MaxSize = Vector2.new(940, 520) }),
+		Make.new("UISizeConstraint", { MaxSize = Vector2.new(940, 580) }),
 		Make.padding(24, 20),
 	})
 
 	Make.text(Locale.get("appTitle"), {
 		Font = Theme.bold,
 		TextSize = Theme.title,
-		Size = UDim2.new(1, -220, 0, 40),
+		Size = UDim2.new(1, -310, 0, 40),
 		AutomaticSize = Enum.AutomaticSize.None,
 		Parent = panel,
 	})
 	Make.text(Locale.get("appSubtitle"), {
 		TextColor3 = Theme.muted,
 		Position = UDim2.fromOffset(0, 42),
-		Size = UDim2.new(1, -220, 0, 22),
+		Size = UDim2.new(1, -310, 0, 22),
 		AutomaticSize = Enum.AutomaticSize.None,
 		Parent = panel,
 	})
@@ -76,6 +77,13 @@ function Lobby.render(parent: Instance, state: Types.LobbyState?, actions: Actio
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.fromScale(1, 0),
 		Size = UDim2.fromOffset(180, 44),
+		Parent = panel,
+	})
+	Make.button(Locale.get("close"), nil, actions.close, {
+		Name = "Close",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -188, 0, 0),
+		Size = UDim2.fromOffset(100, 44),
 		Parent = panel,
 	})
 
@@ -96,7 +104,7 @@ function Lobby.render(parent: Instance, state: Types.LobbyState?, actions: Actio
 	})
 	local grid = Make.stack({ LayoutOrder = 3, Parent = practice }, {
 		Make.new("UIGridLayout", {
-			CellSize = UDim2.new(0.5, -5, 0, 84),
+			CellSize = UDim2.new(0.5, -5, 0, 78),
 			CellPadding = UDim2.fromOffset(10, 10),
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		}),

@@ -16,6 +16,9 @@ export type Averages = {
 	arm: number?,
 }
 
+-- The parts of a case that decide a class.
+export type Subject = { sex: string, ageMonths: number?, growth: any }
+
 local Anthropometry = {}
 
 Anthropometry.fields = {
@@ -25,10 +28,14 @@ Anthropometry.fields = {
 	avgHip = { kind = "number", unit = "cm" },
 	avgArm = { kind = "number", unit = "cm" },
 	bmi = { kind = "number", unit = "kg/m²" },
-	bmiClass = { kind = "choice", options = Reference.bmiClasses },
+	bmiClass = { options = Reference.bmiClasses },
 	whr = { kind = "number" },
-	whrRisk = { kind = "choice", options = Reference.whrRisks },
-} :: { [string]: Types.AnswerField }
+	whrRisk = { options = Reference.whrRisks },
+	armRisk = { options = Reference.armRisks },
+	ageMonths = { kind = "number" },
+	heightForAge = { options = Reference.heightForAge },
+	bmiForAge = { options = Reference.bmiForAge },
+} :: { [string]: Types.Field }
 
 local AVERAGE_FIELDS: { [string]: string } = {
 	avgWeight = "weight",
@@ -74,18 +81,47 @@ function Anthropometry.whrRisk(ratio: number, sex: string): string
 	return if Anthropometry.round(ratio, 2) >= cutoff then "raised" else "normal"
 end
 
+-- WHO LMS method: how many standard deviations `value` is from the median.
+function Anthropometry.zScore(value: number, lms: { l: number, m: number, s: number }): number
+	if lms.l == 0 then
+		return math.log(value / lms.m) / lms.s
+	end
+	return ((value / lms.m) ^ lms.l - 1) / (lms.l * lms.s)
+end
+
+-- Classes list `below` (value not included) or `upTo` (value included).
+function Anthropometry.zClass(z: number, classes: { any }): string
+	for _, class in classes do
+		if class.below then
+			if z < class.below then
+				return class.id
+			end
+		elseif class.upTo == nil or z <= class.upTo then
+			return class.id
+		end
+	end
+	error("The last class must have no limit")
+end
+
 local function near(value: any, target: number, tolerance: number): boolean
 	return type(value) == "number" and math.abs(value - target) <= tolerance + EPSILON
 end
 
-local function optionText(options: { any }, id: string | number): string
+local function shown(value: number, decimals: number): Types.Text
+	local text = string.format(`%.{decimals}f`, Anthropometry.round(value, decimals))
+	return { ID = (string.gsub(text, "%.", ",")), EN = text }
+end
+
+local function optionText(options: { any }, id: any): Types.Text?
 	for _, option in options do
 		if option.id == id then
-			return `{option.text.ID} / {option.text.EN}`
+			return option.text
 		end
 	end
-	return tostring(id)
+	return nil
 end
+
+export type Verdict = { correct: boolean, expected: Types.Text?, given: Types.Text? }
 
 -- `answers` holds the player's other answers by field. A class is also right if it
 -- fits the player's own ratio, when that was within tolerance: rounding near a
@@ -94,65 +130,79 @@ function Anthropometry.judge(
 	field: string,
 	value: string | number,
 	averages: Averages,
-	sex: string,
+	subject: Subject,
 	answers: { [string]: string | number }
-): { correct: boolean, expected: string?, given: string? }
+): Verdict
 	local tolerance = Config.anthropometry.tolerance
+
+	local function judgeClass(options: { any }, class: string, own: string?): Verdict
+		return {
+			correct = value == class or (own ~= nil and value == own),
+			expected = optionText(options, class),
+			given = optionText(options, value),
+		}
+	end
+
 	local averageKey = AVERAGE_FIELDS[field]
 	if averageKey then
 		local target = (averages :: any)[averageKey] :: number?
 		if not target then
 			return { correct = false }
 		end
-		return {
-			correct = near(value, target, tolerance.average),
-			expected = string.format("%.1f", Anthropometry.round(target, 1)),
-		}
-	end
-
-	if field == "bmi" or field == "bmiClass" then
-		if not averages.weight or not averages.height then
+		return { correct = near(value, target, tolerance.average), expected = shown(target, 1) }
+	elseif field == "ageMonths" then
+		local months = subject.ageMonths :: number
+		return { correct = value == months, expected = shown(months, 0) }
+	elseif field == "armRisk" then
+		if not averages.arm then
 			return { correct = false }
 		end
-		local target = Anthropometry.bmi(averages.weight, averages.height)
-		if field == "bmi" then
-			return {
-				correct = near(value, target, tolerance.bmi),
-				expected = string.format("%.1f", Anthropometry.round(target, 1)),
-			}
+		local class = if Anthropometry.round(averages.arm, 1) < Reference.armCutoff
+			then "raised"
+			else "normal"
+		return judgeClass(Reference.armRisks, class)
+	elseif field == "heightForAge" then
+		if not averages.height then
+			return { correct = false }
 		end
-		local class = Anthropometry.bmiClass(target)
-		local own = answers.bmi
-		local fitsOwn = near(own, target, tolerance.bmi) and Anthropometry.bmiClass(own :: number) == value
-		return {
-			correct = value == class or fitsOwn,
-			expected = optionText(Reference.bmiClasses, class),
-			given = optionText(Reference.bmiClasses, value),
-		}
-	end
-
-	if field == "whr" or field == "whrRisk" then
+		local z = Anthropometry.zScore(averages.height, subject.growth.height)
+		return judgeClass(Reference.heightForAge, Anthropometry.zClass(z, Reference.heightForAge :: any))
+	elseif field == "whr" or field == "whrRisk" then
 		if not averages.waist or not averages.hip then
 			return { correct = false }
 		end
 		local target = averages.waist / averages.hip
 		if field == "whr" then
-			return {
-				correct = near(value, target, tolerance.whr),
-				expected = string.format("%.2f", Anthropometry.round(target, 2)),
-			}
+			return { correct = near(value, target, tolerance.whr), expected = shown(target, 2) }
 		end
-		local risk = Anthropometry.whrRisk(target, sex)
 		local own = answers.whr
-		local fitsOwn = near(own, target, tolerance.whr)
-			and Anthropometry.whrRisk(own :: number, sex) == value
-		return {
-			correct = value == risk or fitsOwn,
-			expected = optionText(Reference.whrRisks, risk),
-			given = optionText(Reference.whrRisks, value),
-		}
+		return judgeClass(
+			Reference.whrRisks,
+			Anthropometry.whrRisk(target, subject.sex),
+			if near(own, target, tolerance.whr)
+				then Anthropometry.whrRisk(own :: number, subject.sex)
+				else nil
+		)
 	end
 
+	-- What is left needs the BMI.
+	if not averages.weight or not averages.height then
+		return { correct = false }
+	end
+	local target = Anthropometry.bmi(averages.weight, averages.height)
+	if field == "bmi" then
+		return { correct = near(value, target, tolerance.bmi), expected = shown(target, 1) }
+	elseif field == "bmiClass" then
+		local own = answers.bmi
+		return judgeClass(
+			Reference.bmiClasses,
+			Anthropometry.bmiClass(target),
+			if near(own, target, tolerance.bmi) then Anthropometry.bmiClass(own :: number) else nil
+		)
+	elseif field == "bmiForAge" then
+		local z = Anthropometry.zScore(target, subject.growth.bmi)
+		return judgeClass(Reference.bmiForAge, Anthropometry.zClass(z, Reference.bmiForAge :: any))
+	end
 	return { correct = false }
 end
 

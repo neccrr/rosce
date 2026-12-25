@@ -4,8 +4,17 @@
 local Build = {}
 
 Build.colors = {
-	floor = Color3.fromRGB(226, 232, 236),
+	floor = Color3.fromRGB(222, 229, 232),
 	aisle = Color3.fromRGB(196, 214, 220),
+	ceiling = Color3.fromRGB(250, 250, 250),
+	light = Color3.fromRGB(255, 253, 244),
+	glass = Color3.fromRGB(170, 212, 232),
+	wood = Color3.fromRGB(190, 150, 110),
+	leaf = Color3.fromRGB(74, 140, 92),
+	sheet = Color3.fromRGB(236, 243, 247),
+	mattress = Color3.fromRGB(120, 176, 196),
+	red = Color3.fromRGB(200, 60, 56),
+	vest = Color3.fromRGB(244, 244, 240),
 	wall = Color3.fromRGB(245, 247, 248),
 	trim = Color3.fromRGB(15, 118, 110),
 	steel = Color3.fromRGB(176, 186, 194),

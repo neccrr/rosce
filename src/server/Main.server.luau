@@ -9,37 +9,26 @@ local Config = require(Shared.Config)
 local ContentIndex = require(Shared.Logic.ContentIndex)
 local ContentValidator = require(Shared.Logic.ContentValidator)
 local DataService = require(Server.Services.DataService)
-local Handler = require(Server.Stations.Handler)
 local Remotes = require(Shared.Remotes)
 local SessionService = require(Server.Services.SessionService)
+local Types = require(Shared.Types)
 local WorldService = require(Server.Services.WorldService)
 
-local handlers: { [string]: Handler.Handler } = {
-	Anthropometry = require(Server.Stations.Anthropometry),
-}
-
 -- A station with mistakes in its content is left out, and the Output window says why.
-local stations: { [string]: any } = {}
-for name, handler in handlers do
-	local content = ContentIndex.get(name)
-	if not content then
-		warn(`[Content] {name} has no checklist or case file`)
-		continue
-	end
-	local problems =
-		ContentValidator.checklist(name, content.checklist, ContentIndex.answerFields[name] or {})
-	for _, problem in ContentValidator.cases(name, content.cases, ContentIndex.caseNumbers[name] or {}) do
-		table.insert(problems, problem)
-	end
+local available: { [string]: boolean } = {}
+local resolved: { [string]: Types.Checklist } = {}
+for _, station in Config.stationOrder do
+	local problems = ContentValidator.station(station)
 	for _, problem in problems do
 		warn(`[Content] {problem}`)
 	end
 	if #problems == 0 then
-		stations[name] = { content = content, handler = handler }
+		available[station] = true
+		resolved[station] = ContentIndex.resolve(station, nil)
 	end
 end
 
 Remotes.create()
-WorldService.build(Config.stationOrder)
+WorldService.build(Config.stationOrder, resolved)
 DataService.start()
-SessionService.start(stations)
+SessionService.start(available)

@@ -60,6 +60,8 @@ for className, names in
 		TextBox = { "FocusLost" },
 		Players = { "PlayerAdded", "PlayerRemoving" },
 		Player = { "CharacterAdded" },
+		ProximityPrompt = { "Triggered" },
+		UserInputService = { "InputBegan" },
 		Instance = { "DescendantAdded" },
 		RunService = { "RenderStepped" },
 	}
@@ -116,11 +118,6 @@ end)
 method("Instance", "GetPropertyChangedSignal", function(instance, name)
 	return harness.signal(instance, `Changed:{name}`)
 end)
-method("PVInstance", "PivotTo", function(instance, cframe)
-	harness.pivots[instance] = cframe
-end)
-harness.pivots = {}
-
 method("RemoteEvent", "FireServer", function(remote, ...)
 	local arguments = transmit(table.pack(...).n > 0 and { ... } or {}, remote.Name)
 	harness.signal(remote, "OnServerEvent"):Fire(harness.player, table.unpack(arguments))
@@ -138,13 +135,6 @@ method("Players", "GetPlayers", function()
 end)
 method("DataModel", "BindToClose", function(_, callback)
 	harness.onClose = callback
-end)
-harness.bound = {}
-method("RunService", "BindToRenderStep", function(_, name, _, callback)
-	harness.bound[name] = callback
-end)
-method("RunService", "UnbindFromRenderStep", function(_, name)
-	harness.bound[name] = nil
 end)
 method("StarterGui", "SetCoreGuiEnabled", function() end)
 method("PhysicsService", "RegisterCollisionGroup", function() end)
@@ -268,7 +258,15 @@ end
 -- Players --------------------------------------------------------------------
 function harness.newCharacter()
 	local character = Instance.new("Model")
-	for name, className in { HumanoidRootPart = "Part", Humanoid = "Humanoid" } do
+	local parts = {
+		HumanoidRootPart = "Part",
+		Humanoid = "Humanoid",
+		Head = "Part",
+		UpperTorso = "Part",
+		RightHand = "Part",
+		LeftHand = "Part",
+	}
+	for name, className in parts do
 		local child = Instance.new(className)
 		child.Name = name
 		child.Parent = character

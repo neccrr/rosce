@@ -9,7 +9,6 @@ local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
 local ContentIndex = require(Shared.Logic.ContentIndex)
 local DataService = require(script.Parent.DataService)
-local Handler = require(script.Parent.Parent.Stations.Handler)
 local Remotes = require(Shared.Remotes)
 local StationRun = require(script.Parent.Parent.StationRun)
 local Types = require(Shared.Types)
@@ -19,16 +18,20 @@ type Session = {
 	mode: Types.Mode,
 	queue: { string },
 	index: number,
-	run: StationRun.StationRun?, -- nil between stations
+	run: StationRun.StationRun?, -- nil while walking to a room or reading a score card
+	ended: boolean, -- the current station has its score card
 	cards: { Types.ScoreCard },
 }
 
-type Built = { content: ContentIndex.StationContent, handler: Handler.Handler }
+local OUTSIDE: Types.Text = {
+	ID = "Kamu di luar ruangan. Kembali ke pasien dulu.",
+	EN = "You are outside the room. Go back to the patient first.",
+}
 
 local SessionService = {}
 
 local generator = Random.new()
-local built: { [string]: Built } = {}
+local available: { [string]: boolean } = {}
 local sessions: { [number]: Session } = {}
 local lastCase: { [number]: { [string]: string } } = {}
 local budgets: { [number]: { tokens: number, at: number } } = {}
@@ -61,7 +64,7 @@ local function sendLobby(player: Player)
 		table.insert(stations, {
 			id = id,
 			title = ContentIndex.title(id),
-			available = built[id] ~= nil,
+			available = available[id] == true,
 		})
 	end
 	local state: Types.LobbyState = {
@@ -73,7 +76,7 @@ local function sendLobby(player: Player)
 end
 
 local function pickCase(player: Player, station: string): Types.Case
-	local cases = built[station].content.cases
+	local cases = ContentIndex.cases(station)
 	local seen = lastCase[player.UserId] or {}
 	lastCase[player.UserId] = seen
 	local choices = {}
@@ -87,13 +90,24 @@ local function pickCase(player: Player, station: string): Types.Case
 	return case
 end
 
-local function beginStation(player: Player, session: Session)
+-- The player walks to the room; the clock starts once they report to the examiner.
+local function sendToRoom(player: Player, session: Session)
+	session.ended = false
 	local station = session.queue[session.index]
-	local entry = built[station]
-	local case = pickCase(player, station)
-	local run = StationRun.new(entry.content.checklist, case, entry.handler, session.mode, random, now())
+	Remotes.get("GoToRoom"):FireClient(player, session.mode, station, session.index, #session.queue)
+end
+
+local function onBeginStation(player: Player)
+	local session = sessions[player.UserId]
+	if not session or session.run or session.ended then
+		return
+	end
+	local station = session.queue[session.index]
+	if not WorldService.isInRoom(player, station) then
+		return
+	end
+	local run = StationRun.new(station, pickCase(player, station), session.mode, random, now())
 	session.run = run
-	WorldService.seat(player, station)
 	Remotes.get("StationStarted"):FireClient(player, run:startPayload(session.index, #session.queue))
 end
 
@@ -103,6 +117,7 @@ local function finishStation(player: Player, session: Session, timedOut: boolean
 		return
 	end
 	session.run = nil
+	session.ended = true
 	local card = run:finish(now(), timedOut)
 	if session.mode == "Exam" then
 		card.newBest = DataService.submit(player.UserId, card.station, {
@@ -117,7 +132,6 @@ end
 
 local function endSession(player: Player)
 	sessions[player.UserId] = nil
-	WorldService.returnToLobby(player)
 	Remotes.get("SessionEnded"):FireClient(player)
 	sendLobby(player)
 end
@@ -144,13 +158,13 @@ local function onStartSession(player: Player, mode: any, station: any)
 	end
 	local queue = {}
 	if mode == "Practice" then
-		if type(station) ~= "string" or not built[station] then
+		if type(station) ~= "string" or not available[station] then
 			return
 		end
 		queue = { station }
 	elseif mode == "Exam" then
 		for _, id in Config.stationOrder do
-			if built[id] then
+			if available[id] then
 				table.insert(queue, id)
 			end
 		end
@@ -158,9 +172,9 @@ local function onStartSession(player: Player, mode: any, station: any)
 	if #queue == 0 then
 		return
 	end
-	local session: Session = { mode = mode, queue = queue, index = 1, run = nil, cards = {} }
+	local session: Session = { mode = mode, queue = queue, index = 1, run = nil, ended = false, cards = {} }
 	sessions[player.UserId] = session
-	beginStation(player, session)
+	sendToRoom(player, session)
 end
 
 local function onPerformAction(player: Player, raw: any)
@@ -172,7 +186,9 @@ local function onPerformAction(player: Player, raw: any)
 		finishStation(player, session, true)
 		return
 	end
-	Remotes.get("ActionResult"):FireClient(player, session.run:perform(raw))
+	local inRoom = WorldService.isInRoom(player, session.queue[session.index])
+	local result = if inRoom then session.run:perform(raw) else session.run:refuse(OUTSIDE)
+	Remotes.get("ActionResult"):FireClient(player, result)
 end
 
 local function onFinishStation(player: Player)
@@ -184,12 +200,12 @@ end
 
 local function onNextStation(player: Player)
 	local session = sessions[player.UserId]
-	if not session or session.run then
+	if not session or not session.ended then
 		return
 	end
 	if session.index < #session.queue then
 		session.index += 1
-		beginStation(player, session)
+		sendToRoom(player, session)
 	elseif session.mode == "Exam" then
 		sendReport(player, session)
 	end
@@ -201,29 +217,18 @@ local function onLeaveSession(player: Player)
 	end
 end
 
-local function onCharacter(player: Player, character: Model)
-	WorldService.prepareCharacter(character)
-	-- A respawn in the middle of a station goes back to that station.
-	local session = sessions[player.UserId]
-	if session then
-		WorldService.seat(player, session.queue[session.index])
-	end
-end
-
 local function onPlayer(player: Player)
-	player.CharacterAdded:Connect(function(character)
-		onCharacter(player, character)
-	end)
+	player.CharacterAdded:Connect(WorldService.prepareCharacter)
 	if player.Character then
-		onCharacter(player, player.Character)
+		WorldService.prepareCharacter(player.Character)
 	end
 	DataService.load(player.UserId)
 	sendLobby(player)
 end
 
--- `stations` holds the stations with valid content and a handler.
-function SessionService.start(stations: { [string]: Built })
-	built = stations
+-- `stations` names the stations with valid content.
+function SessionService.start(stations: { [string]: boolean })
+	available = stations
 
 	local function listen(name: string, callback: (Player, ...any) -> ())
 		Remotes.get(name).OnServerEvent:Connect(function(player, ...)
@@ -234,6 +239,7 @@ function SessionService.start(stations: { [string]: Built })
 	end
 	listen("ClientReady", sendLobby)
 	listen("StartSession", onStartSession)
+	listen("BeginStation", onBeginStation)
 	listen("PerformAction", onPerformAction)
 	listen("FinishStation", onFinishStation)
 	listen("NextStation", onNextStation)

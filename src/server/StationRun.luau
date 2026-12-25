@@ -18,10 +18,9 @@ export type StationRun = typeof(setmetatable(
 	{} :: {
 		checklist: Types.Checklist,
 		case: Types.Case,
-		handler: Handler.Handler,
 		mode: Types.Mode,
 		scoring: Scoring.Run,
-		state: any,
+		state: Handler.State,
 		startedAt: number,
 		timeLimit: number?,
 	},
@@ -29,20 +28,19 @@ export type StationRun = typeof(setmetatable(
 ))
 
 function StationRun.new(
-	checklist: Types.Checklist,
+	station: string,
 	case: Types.Case,
-	handler: Handler.Handler,
 	mode: Types.Mode,
 	random: Handler.Random,
 	now: number
 ): StationRun
+	local checklist = ContentIndex.resolve(station, case)
 	return setmetatable({
 		checklist = checklist,
 		case = case,
-		handler = handler,
 		mode = mode,
 		scoring = Scoring.newRun(checklist.steps),
-		state = handler.newState(case, random),
+		state = Handler.newState(checklist, case, random),
 		startedAt = now,
 		timeLimit = if mode == "Exam" then checklist.timeLimit or Config.defaultTimeLimit else nil,
 	}, StationRun)
@@ -50,14 +48,6 @@ end
 
 function StationRun.isExpired(self: StationRun, now: number): boolean
 	return self.timeLimit ~= nil and now >= self.startedAt + self.timeLimit
-end
-
-local function fill(text: Types.Text, patient: Types.Patient): Types.Text
-	local values = { name = patient.name, age = tostring(patient.age) }
-	return {
-		ID = (string.gsub(text.ID, "{(%w+)}", values)),
-		EN = (string.gsub(text.EN, "{(%w+)}", values)),
-	}
 end
 
 local function answersByField(self: StationRun): { [string]: string | number }
@@ -71,64 +61,105 @@ local function answersByField(self: StationRun): { [string]: string | number }
 	return answers
 end
 
-local function displayText(self: StationRun): Types.Text?
-	return if self.handler.display then self.handler.display(self.state) else nil
+local function roomState(self: StationRun): Types.RoomState
+	return {
+		posture = self.state.posture,
+		covered = self.state.covered,
+		worn = table.clone(self.state.worn),
+	}
 end
 
 -- What the client may know at the start. Exam mode leaves the checklist out.
 function StationRun.startPayload(self: StationRun, position: number, total: number): Types.StationStart
+	local checklist = self.checklist
 	local dialogue = {}
-	for _, line in self.checklist.dialogue do
-		table.insert(dialogue, { id = line.id, text = line.text })
+	for _, line in checklist.dialogue do
+		table.insert(dialogue, { id = line.id, topic = line.topic, to = line.to, text = line.text })
 	end
-	local fields = ContentIndex.answerFields[self.checklist.station] or {}
 	local answers: { Types.AnswerInput } = {}
-	for _, step in self.checklist.steps do
-		local name = step.action.field
-		local field = if name then fields[name] else nil
-		if name and field then
+	for _, step in checklist.steps do
+		local field = if step.action.type == "Answer" then checklist.fields[step.action.field] else nil
+		if field then
 			local input: Types.AnswerInput = {
-				field = name,
+				field = step.action.field,
+				section = step.section,
 				label = step.text,
-				kind = field.kind,
 				unit = field.unit,
 				options = field.options,
 			}
 			table.insert(answers, input)
 		end
 	end
+	local rom = {}
+	for joint, movements in checklist.rom do
+		local names = {}
+		for _, movement in movements do
+			table.insert(names, { id = movement.id, name = movement.name })
+		end
+		rom[joint] = names
+	end
 	return {
-		station = self.checklist.station,
-		title = self.checklist.title,
+		station = checklist.station,
+		title = checklist.title,
 		mode = self.mode,
 		position = position,
 		total = total,
-		patient = self.case.patient,
+		patient = { sex = self.case.patient.sex, kind = self.case.patient.kind },
 		intro = self.case.intro,
-		tools = self.checklist.tools,
+		tools = checklist.tools,
+		places = checklist.places,
+		props = checklist.props,
 		dialogue = dialogue,
 		answers = answers,
-		steps = if self.mode == "Practice" then self.checklist.steps else nil,
+		cards = self.case.data.cards or {},
+		items = checklist.items,
+		rom = rom,
+		sections = checklist.sections,
+		steps = if self.mode == "Practice" then checklist.steps else nil,
+		noPatient = checklist.noPatient,
+		clothing = checklist.clothing,
+		room = roomState(self),
 		timeLimit = self.timeLimit,
 		endsAt = if self.timeLimit then self.startedAt + self.timeLimit else nil,
-		display = displayText(self),
+		display = Handler.display(self.state),
 	}
 end
 
 local function respond(self: StationRun, result: Types.ActionResult): Types.ActionResult
 	result.ticks = Scoring.ticks(self.scoring)
-	result.display = displayText(self)
+	result.display = Handler.display(self.state)
+	result.room = roomState(self)
 	if self.mode == "Practice" then
 		local progress = {}
 		for id, state in self.scoring.states do
 			progress[id] = if state.answer ~= nil then 1 else state.count
 		end
 		result.progress = progress
-	elseif result.status ~= "rejected" then
+	elseif result.status ~= "rejected" and result.status ~= "blocked" then
 		-- Exam mode must not reveal whether an action was right.
 		result.status = "noted"
 	end
 	return result
+end
+
+local function answer(self: StationRun, action: Types.Action): Types.ActionResult
+	local step = Scoring.answer(self.scoring, action)
+	if not step then
+		return respond(self, { status = "rejected", ticks = 0 })
+	end
+	local verdict = Handler.judge(self.state, action.field, action.value, answersByField(self))
+	local message = nil
+	if self.mode == "Practice" and not verdict.correct then
+		-- Practice lets the player try again, so a wrong answer is not kept.
+		self.scoring.states[step.id].answer = nil
+		message = step.hint or step.feedback
+	end
+	return respond(self, {
+		status = if verdict.correct then "correct" else "wrong",
+		ticks = 0,
+		action = action,
+		message = message,
+	})
 end
 
 function StationRun.perform(self: StationRun, raw: any): Types.ActionResult
@@ -136,52 +167,36 @@ function StationRun.perform(self: StationRun, raw: any): Types.ActionResult
 	if not action or not ActionCheck.isOffered(self.checklist, action) then
 		return respond(self, { status = "rejected", ticks = 0 })
 	end
-
 	if action.type == "Answer" then
-		local step = Scoring.answer(self.scoring, action)
-		if not step then
-			return respond(self, { status = "rejected", ticks = 0 })
-		end
-		local field, value = action.field :: string, action.value :: string | number
-		local verdict = self.handler.judge(self.state, field, value, answersByField(self))
-		if self.mode == "Practice" and not verdict.correct then
-			-- Practice lets the player try again, so a wrong answer is not kept.
-			self.scoring.states[step.id].answer = nil
-		end
-		return respond(self, {
-			status = if verdict.correct then "correct" else "wrong",
-			ticks = 0,
-			action = action,
-			message = if self.mode == "Practice" and not verdict.correct
-				then step.hint or step.feedback
-				else nil,
-		})
+		return answer(self, action)
+	end
+	local reason = Handler.blocked(self.state, action)
+	if reason then
+		return respond(self, { status = "blocked", ticks = 0, message = reason, action = action })
 	end
 
 	local status = Scoring.apply(self.scoring, action)
-	local effect = self.handler.perform(self.state, action, status)
-	local message = effect.message
-	if action.type == "Say" then
-		for _, line in self.checklist.dialogue do
-			if line.id == action.choice and line.reply then
-				message = fill(line.reply, self.case.patient)
-			end
-		end
-	end
+	local effect = Handler.perform(self.state, action, status)
 	return respond(self, {
 		status = status,
 		ticks = 0,
-		message = message,
+		message = effect.message,
 		reading = effect.reading,
+		limited = effect.limited,
 		action = action,
 	})
+end
+
+-- Turns an action down without judging it.
+function StationRun.refuse(self: StationRun, reason: Types.Text): Types.ActionResult
+	return respond(self, { status = "blocked", ticks = 0, message = reason })
 end
 
 function StationRun.finish(self: StationRun, now: number, timedOut: boolean): Types.ScoreCard
 	local answers = answersByField(self)
 	-- Answers are judged again here, because readings may have been added since.
 	local result = Scoring.finish(self.scoring, function(field, value)
-		return self.handler.judge(self.state, field, value, answers)
+		return Handler.judge(self.state, field, value, answers)
 	end)
 	local timeUsed = math.floor(now - self.startedAt + 0.5)
 	if self.timeLimit then

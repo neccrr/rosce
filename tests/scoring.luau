@@ -13,7 +13,7 @@ return function(test, equal)
 	local wash = { type = "UseTool", tool = "Sanitizer", target = "OwnHands" }
 
 	local function steps()
-		return {
+		local list = {
 			{
 				id = "consent",
 				text = text,
@@ -41,9 +41,13 @@ return function(test, equal)
 			},
 			{ id = "bmi", text = text, action = { type = "Answer", field = "bmi" }, points = 1 },
 		}
+		for _, step in list do
+			step.after = step.after or {}
+		end
+		return list
 	end
 	local function judge(_, value)
-		return { correct = value == 22, expected = "22" }
+		return { correct = value == 22, expected = { ID = "22", EN = "22" } }
 	end
 
 	test("a perfect run scores 100", function()
@@ -123,8 +127,43 @@ return function(test, equal)
 		Scoring.answer(run, { type = "Answer", field = "bmi", value = 30 })
 		local row = Scoring.finish(run, judge).rows[5]
 		equal(row.status, "incorrect")
-		equal(row.given, "30")
-		equal(row.expected, "22")
+		equal(row.given.EN, "30")
+		equal(row.expected.EN, "22")
+	end)
+
+	local function listed(inOrder)
+		return Scoring.newRun({
+			{
+				id = "points",
+				text = text,
+				action = { type = "UseTool", tool = "Percuss", target = { "A", "B", "C" } },
+				points = 3,
+				after = {},
+				inOrder = inOrder,
+			},
+		})
+	end
+	local function percuss(target)
+		return { type = "UseTool", tool = "Percuss", target = target }
+	end
+
+	test("a step with a list needs every entry once", function()
+		local run = listed(false)
+		equal(Scoring.apply(run, percuss("B")), "correct")
+		equal(Scoring.apply(run, percuss("B")), "repeat")
+		equal(Scoring.apply(run, percuss("D")), "wrong")
+		equal(Scoring.apply(run, percuss("A")), "correct")
+		equal(Scoring.finish(run, judge).rows[1].earned, 2)
+		equal(Scoring.apply(run, percuss("C")), "correct")
+		equal(Scoring.finish(run, judge).rows[1].status, "done")
+	end)
+
+	test("a list with a fixed sequence loses points when it is mixed up", function()
+		local run = listed(true)
+		equal(Scoring.apply(run, percuss("A")), "correct")
+		equal(Scoring.apply(run, percuss("C")), "outOfOrder")
+		equal(Scoring.apply(run, percuss("B")), "outOfOrder")
+		equal(Scoring.finish(run, judge).rows[1].earned, 1.5)
 	end)
 
 	test("malformed client input is refused", function()

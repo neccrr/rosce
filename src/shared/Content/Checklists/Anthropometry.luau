@@ -1,497 +1,649 @@
--- PLACEHOLDER CONTENT: replace with your faculty's checklist. See README.md.
+-- `only` limits a step to cases that list that word in `include`.
 return {
 	station = "Anthropometry",
-	title = { ID = "Antropometri", EN = "Anthropometry" },
-	timeLimit = nil, -- seconds; nil uses the default in Config.luau
-
-	tools = {
-		{
-			id = "Sanitizer",
-			name = { ID = "Cuci tangan", EN = "Hand rub" },
-			action = "UseTool",
-			instant = true,
-			targets = { "OwnHands" },
-		},
-		{
-			id = "Hands",
-			name = { ID = "Palpasi", EN = "Palpate" },
-			action = "Examine",
-			technique = "Palpate",
-			targets = { "LowestRib", "IliacCrest", "Navel" },
-		},
-		{
-			id = "Scale",
-			name = { ID = "Timbangan", EN = "Scale" },
-			action = "UseTool",
-			targets = { "ZeroKnob", "ScalePlatform" },
-		},
-		{
-			id = "Stadiometer",
-			name = { ID = "Stadiometer", EN = "Stadiometer" },
-			action = "UseTool",
-			targets = { "HeadBar" },
-		},
-		{
-			id = "TapeMeasure",
-			name = { ID = "Pita ukur", EN = "Tape measure" },
-			action = "UseTool",
-			targets = {
-				"LowestRib",
-				"WaistMidpoint",
-				"Navel",
-				"IliacCrest",
-				"HipWidest",
-				"UpperThigh",
-				"ArmNearShoulder",
-				"ArmMidpoint",
-				"ArmNearElbow",
-			},
-		},
-	},
-
-	-- What the player can say. Lines that no step uses are distractors.
-	-- {name} and {age} in a reply are filled in from the case.
+	title = { ID = "Antropometri dan Status Gizi", EN = "Anthropometry and Nutrition" },
+	posture = "Stand",
+	clothing = "arm",
 	dialogue = {
+		"start_now",
 		{
-			id = "greet",
+			id = "explain_purpose",
+			topic = "explain",
 			text = {
-				ID = "Selamat pagi. Perkenalkan, saya mahasiswa kedokteran yang akan memeriksa Anda.",
-				EN = "Good morning. I am a medical student and I will be examining you.",
+				ID = "Pengukuran ini untuk menilai status gizi.",
+				EN = "These measurements show your nutritional status.",
 			},
-			reply = { ID = "Selamat pagi, Dok.", EN = "Good morning." },
+			reply = { ID = "Baik, Dok.", EN = "All right." },
 		},
 		{
-			id = "identity",
+			id = "explain_weight",
+			topic = "explain",
+			text = { ID = "Sekarang saya akan mengukur berat badan.", EN = "Now I will measure the weight." },
+			reply = { ID = "Baik.", EN = "All right." },
+		},
+		{
+			id = "explain_height",
+			topic = "explain",
 			text = {
-				ID = "Boleh sebutkan nama lengkap dan usia Anda?",
-				EN = "Could you tell me your full name and age?",
-			},
-			reply = { ID = "Nama saya {name}, usia {age} tahun.", EN = "My name is {name}. I am {age}." },
-		},
-		{
-			id = "start_now",
-			text = { ID = "Langsung kita mulai saja, ya.", EN = "Let's just get started." },
-			reply = { ID = "Eh, mau diperiksa apa, Dok?", EN = "Oh. What are you going to do?" },
-		},
-		{
-			id = "consent",
-			text = {
-				ID = "Saya akan mengukur berat, tinggi, lingkar perut, panggul, dan lengan atas. Apakah Anda bersedia?",
-				EN = "I will measure your weight, height, waist, hips and upper arm. Is that all right with you?",
-			},
-			reply = { ID = "Ya, saya bersedia.", EN = "Yes, that is fine." },
-		},
-		{
-			id = "remove_shoes",
-			text = {
-				ID = "Tolong lepaskan alas kaki, jaket, dan isi saku Anda.",
-				EN = "Please take off your shoes and jacket, and empty your pockets.",
-			},
-			reply = { ID = "Baik, sudah saya lepas.", EN = "All right, done." },
-		},
-		{
-			id = "stand_straight",
-			text = {
-				ID = "Berdiri tegak membelakangi tiang, tumit rapat, pandangan lurus ke depan.",
-				EN = "Stand straight with your back to the pole, heels together, looking straight ahead.",
-			},
-			reply = { ID = "Seperti ini, Dok?", EN = "Like this?" },
-		},
-		{
-			id = "hold_breath_in",
-			text = {
-				ID = "Tarik napas dalam dan tahan selama saya mengukur perut.",
-				EN = "Take a deep breath in and hold it while I measure your waist.",
-			},
-			reply = { ID = "(menahan napas)", EN = "(holds breath)" },
-		},
-		{
-			id = "breathe_out",
-			text = {
-				ID = "Bernapas biasa saja. Saya mengukur di akhir embusan napas.",
-				EN = "Just breathe normally. I will measure at the end of a breath out.",
+				ID = "Sekarang saya akan mengukur tinggi atau panjang badan.",
+				EN = "Now I will measure the height or length.",
 			},
 			reply = { ID = "Baik.", EN = "All right." },
 		},
 		{
-			id = "close",
+			id = "explain_arm",
+			topic = "explain",
 			text = {
-				ID = "Pemeriksaan selesai. Ini hasilnya, apakah ada pertanyaan? Terima kasih.",
-				EN = "We are finished. These are your results. Do you have any questions? Thank you.",
+				ID = "Sekarang saya akan mengukur lingkar lengan atas.",
+				EN = "Now I will measure the upper arm.",
 			},
-			reply = { ID = "Tidak ada. Terima kasih, Dok.", EN = "No questions. Thank you." },
-		},
-	},
-
-	steps = {
-		{
-			id = "greet",
-			text = { ID = "Memberi salam dan memperkenalkan diri", EN = "Greet and introduce yourself" },
-			action = { type = "Say", choice = "greet" },
-			points = 1,
-			hint = { ID = "Mulai dari tab Bicara.", EN = "Start in the Talk tab." },
-			feedback = {
-				ID = "Salam dan perkenalan membangun rasa percaya pasien.",
-				EN = "A greeting and introduction build the patient's trust.",
-			},
-		},
-		{
-			id = "identity",
-			text = { ID = "Memastikan identitas pasien", EN = "Check the patient's identity" },
-			action = { type = "Say", choice = "identity" },
-			points = 2,
-			critical = true,
-			hint = { ID = "Tanyakan nama lengkap dan usia.", EN = "Ask for the full name and age." },
-			feedback = {
-				ID = "Selalu cocokkan minimal dua identitas sebelum tindakan.",
-				EN = "Always confirm at least two identifiers before you do anything.",
-			},
-		},
-		{
-			id = "consent",
-			text = {
-				ID = "Menjelaskan prosedur dan meminta persetujuan",
-				EN = "Explain the procedure and obtain consent",
-			},
-			action = { type = "Say", choice = "consent" },
-			points = 2,
-			critical = true,
-			after = { "identity" },
-			hint = {
-				ID = "Jelaskan apa yang akan diukur, lalu minta izin.",
-				EN = "Say what you will measure, then ask permission.",
-			},
-			feedback = {
-				ID = "Pasien harus paham dan setuju sebelum diperiksa.",
-				EN = "The patient must understand and agree before the examination.",
-			},
-		},
-		{
-			id = "hand_hygiene",
-			text = { ID = "Mencuci tangan sebelum kontak", EN = "Clean your hands before contact" },
-			action = { type = "UseTool", tool = "Sanitizer", target = "OwnHands" },
-			points = 2,
-			critical = true,
-			hint = { ID = "Pilih Cuci tangan di baris alat.", EN = "Pick Hand rub in the tool bar." },
-			feedback = {
-				ID = "Cuci tangan sebelum menyentuh pasien mencegah penularan infeksi.",
-				EN = "Hand hygiene before touching the patient prevents infection.",
-			},
+			reply = { ID = "Baik.", EN = "All right." },
 		},
 		{
 			id = "remove_shoes",
+			topic = "position",
 			text = {
-				ID = "Meminta pasien melepas alas kaki dan benda berat",
-				EN = "Ask the patient to remove shoes and heavy items",
+				ID = "Mohon lepas alas kaki, jaket, aksesoris kepala, dan isi kantong.",
+				EN = "Please take off shoes, jacket and head accessories, and empty the pockets.",
 			},
-			action = { type = "Say", choice = "remove_shoes" },
-			points = 1,
-			after = { "consent" },
-			hint = {
-				ID = "Benda apa yang membuat hasil timbangan terlalu besar?",
-				EN = "What would make the weight read too high?",
-			},
-			feedback = {
-				ID = "Alas kaki dan jaket menambah berat dan tinggi yang terukur.",
-				EN = "Shoes and jackets add to the measured weight and height.",
-			},
+			reply = { ID = "Sudah, Dok.", EN = "Done." },
 		},
 		{
-			id = "calibrate_scale",
-			text = { ID = "Mengalibrasi timbangan ke angka nol", EN = "Calibrate the scale to zero" },
-			action = { type = "UseTool", tool = "Scale", target = "ZeroKnob" },
-			points = 2,
-			hint = {
-				ID = "Pilih Timbangan, lalu klik kenop di bagian depannya.",
-				EN = "Pick Scale, then click the knob on its front.",
-			},
-			feedback = {
-				ID = "Timbangan yang tidak menunjuk nol membuat semua hasil bergeser.",
-				EN = "A scale that is not at zero shifts every reading.",
-			},
-		},
-		{
-			id = "weigh",
-			text = { ID = "Menimbang berat badan (3 kali)", EN = "Weigh the patient (3 times)" },
-			action = { type = "UseTool", tool = "Scale", target = "ScalePlatform" },
-			points = 3,
-			times = 3,
-			after = { "consent", "remove_shoes", "calibrate_scale" },
-			hint = {
-				ID = "Dengan Timbangan, klik papan injaknya. Ulangi 3 kali.",
-				EN = "With the Scale, click its platform. Repeat 3 times.",
-			},
-			feedback = {
-				ID = "Ulangi 3 kali dan ambil rata-ratanya untuk mengurangi galat.",
-				EN = "Repeat 3 times and average to reduce error.",
-			},
-		},
-		{
-			id = "stand_straight",
+			id = "on_scale",
+			topic = "position",
+			posture = "OnScale",
 			text = {
-				ID = "Mengatur posisi berdiri untuk tinggi badan",
-				EN = "Position the patient for the height measurement",
+				ID = "Silakan naik timbangan: berdiri tegak, lihat lurus ke depan, jangan berpegangan.",
+				EN = "Please step on the scale: stand straight, look ahead, don't hold on.",
 			},
-			action = { type = "Say", choice = "stand_straight" },
-			points = 1,
+			reply = { ID = "Baik.", EN = "All right." },
+		},
+		{
+			id = "on_stadiometer",
+			topic = "position",
+			posture = "OnStadiometer",
+			text = {
+				ID = "Berdiri membelakangi alat: oksiput, skapula, bokong, dan tumit menempel.",
+				EN = "Stand with your back to the pole: head, shoulder blades, buttocks and heels touching.",
+			},
+			reply = { ID = "Seperti ini, Dok?", EN = "Like this?" },
+		},
+		{
+			id = "breathe_in",
+			topic = "position",
+			text = { ID = "Tarik napas dan pertahankan sebentar.", EN = "Breathe in and hold for a moment." },
+			reply = { ID = "(menarik napas)", EN = "(breathes in)" },
+		},
+		{
+			id = "ask_arm",
+			topic = "position",
+			text = {
+				ID = "Lengan mana yang jarang dipakai? Mohon singsingkan lengan bajunya.",
+				EN = "Which arm do you use less? Please roll up that sleeve.",
+			},
+			reply = { ID = "Yang kiri, Dok.", EN = "The left one." },
+			clothes = "off",
+		},
+		{
+			id = "relax_arm",
+			topic = "position",
+			text = { ID = "Luruskan dan lemaskan lengannya.", EN = "Straighten and relax the arm." },
+			reply = { ID = "Baik.", EN = "All right." },
+		},
+		{
+			id = "breathe_out",
+			topic = "position",
+			text = {
+				ID = "Bernapas biasa saja. Saya mengukur di akhir embusan napas.",
+				EN = "Breathe normally. I will measure at the end of a breath out.",
+			},
+			reply = { ID = "Baik.", EN = "All right." },
+		},
+		{
+			id = "baby_undress",
+			only = "baby",
+			topic = "position",
+			clothes = "off",
+			text = {
+				ID = "Bu, mohon lepas pakaian tebal, topi, dan sepatu bayinya.",
+				EN = "Please take off the baby's thick clothes, hat and shoes.",
+			},
+			reply = { ID = "(Ibu) Sudah, Dok.", EN = "(Mother) Done." },
+		},
+		{
+			id = "baby_on_scale",
+			only = "baby",
+			topic = "position",
+			posture = "OnBabyScale",
+			text = {
+				ID = "Saya baringkan bayi di tengah timbangan, tangan saya menjaga tanpa menyentuh.",
+				EN = "I lay the baby in the middle of the scale, with my hands close but not touching.",
+			},
+			reply = { ID = "(Ibu) Baik, Dok.", EN = "(Mother) All right." },
+		},
+		{
+			id = "baby_on_board",
+			only = "baby",
+			topic = "position",
+			posture = "OnInfantometer",
+			text = {
+				ID = "Bu, tolong pegang kepala bayi agar menempel di papan kepala.",
+				EN = "Please hold the baby's head against the headboard.",
+			},
+			reply = { ID = "(Ibu) Seperti ini, Dok?", EN = "(Mother) Like this?" },
+		},
+		{
+			id = "baby_straighten",
+			only = "baby",
+			topic = "position",
+			text = {
+				ID = "Saya tekan ringan lutut bayi agar lurus, telapak kaki tegak.",
+				EN = "I gently press the knees straight, with the soles upright.",
+			},
+			reply = { ID = "(Ibu) Baik.", EN = "(Mother) All right." },
+		},
+	},
+	findings = {
+		["Palpate:Acromion"] = {
+			ID = "Teraba acromion, batas atas pengukuran.",
+			EN = "You feel the acromion, the upper landmark.",
+		},
+		["Palpate:Olecranon"] = {
+			ID = "Teraba olecranon, batas bawah pengukuran.",
+			EN = "You feel the olecranon, the lower landmark.",
+		},
+		["Palpate:LowestRib"] = {
+			ID = "Teraba batas bawah iga terakhir.",
+			EN = "You feel the lower border of the last rib.",
+		},
+		["Palpate:IliacCrest"] = { ID = "Teraba krista iliaka.", EN = "You feel the iliac crest." },
+		["Palpate:Vertex"] = {
+			ID = "Vertex adalah titik tertinggi kepala. Frankfort plane sudah mendatar.",
+			EN = "The vertex is the highest point of the head. The Frankfort plane is level.",
+		},
+	},
+	sections = {
+		{
+			id = "opening",
+			title = { ID = "Pembukaan", EN = "Opening" },
+			steps = {
+				"greet",
+				"identity",
+				{
+					use = "consent",
+					text = {
+						ID = "Informed consent: jelaskan tujuan pengukuran dan penilaian status gizi",
+						EN = "Informed consent: explain the purpose of the measurements",
+					},
+					action = { type = "Say", choice = { "explain_purpose", "consent" } },
+				},
+			},
+		},
+		{
+			id = "weight",
+			title = { ID = "Berat badan", EN = "Weight" },
+			only = "weight",
 			after = { "consent" },
-			hint = {
-				ID = "Atur posisi tumit, punggung, dan pandangan pasien.",
-				EN = "Think about heels, back and gaze.",
-			},
-			feedback = {
-				ID = "Tumit rapat, punggung lurus, dan pandangan ke depan membuat tinggi akurat.",
-				EN = "Heels together, straight back and level gaze give an accurate height.",
+			steps = {
+				{
+					id = "explain_weight",
+					text = { ID = "Jelaskan mau ngapain (ukur berat badan)", EN = "Explain the weighing" },
+					action = { type = "Say", choice = "explain_weight" },
+				},
+				{
+					id = "calibrate_scale",
+					text = {
+						ID = "Siapkan timbangan: kalibrasi ke angka 0",
+						EN = "Prepare the scale: calibrate it to 0",
+					},
+					action = { type = "UseTool", tool = "Hand", target = "ZeroKnob" },
+					points = 2,
+					feedback = {
+						ID = "Timbangan yang tidak menunjuk 0 membuat semua hasil bergeser.",
+						EN = "A scale that is not at 0 shifts every reading.",
+					},
+				},
+				{
+					id = "remove_shoes",
+					text = {
+						ID = "Siapkan pasien: pakaian minimal, lepas alas kaki, keluarkan isi kantong",
+						EN = "Prepare the patient: light clothes, no shoes, empty pockets",
+					},
+					action = { type = "Say", choice = "remove_shoes" },
+				},
+				{
+					id = "on_scale",
+					text = {
+						ID = "Pasien naik timbangan: tegak, pandangan lurus, tidak berpegangan",
+						EN = "Patient on the scale: upright, looking ahead, not holding on",
+					},
+					action = { type = "Say", choice = "on_scale" },
+					after = { "remove_shoes", "calibrate_scale" },
+				},
+				{
+					id = "weigh",
+					text = {
+						ID = "Baca skala dengan mata sejajar, ulangi 3x",
+						EN = "Read the scale at eye level, 3 times",
+					},
+					action = { type = "UseTool", tool = "Hand", target = "ScaleDisplay" },
+					times = 3,
+					points = 3,
+					after = { "on_scale", "calibrate_scale" },
+				},
+				{
+					id = "avg_weight",
+					text = { ID = "Rata-rata berat badan", EN = "Average weight" },
+					action = { type = "Answer", field = "avgWeight" },
+				},
 			},
 		},
 		{
 			id = "height",
-			text = { ID = "Mengukur tinggi badan (3 kali)", EN = "Measure the height (3 times)" },
-			action = { type = "UseTool", tool = "Stadiometer", target = "HeadBar" },
-			points = 3,
-			times = 3,
-			after = { "consent", "hand_hygiene", "remove_shoes", "stand_straight" },
-			hint = {
-				ID = "Pilih Stadiometer, lalu klik papan geser di atas kepala.",
-				EN = "Pick Stadiometer, then click the sliding bar at the top.",
-			},
-			feedback = {
-				ID = "Turunkan papan sampai menyentuh puncak kepala, ulangi 3 kali.",
-				EN = "Lower the bar to touch the top of the head, and repeat 3 times.",
-			},
-		},
-		{
-			id = "find_rib",
-			text = { ID = "Meraba tepi bawah iga terakhir", EN = "Palpate the lower edge of the last rib" },
-			action = { type = "Examine", technique = "Palpate", tool = "Hands", target = "LowestRib" },
-			points = 1,
-			after = { "consent", "hand_hygiene" },
-			hint = {
-				ID = "Pilih Palpasi dan tampilan Dekat, lalu klik tepi bawah iga di sisi tubuh.",
-				EN = "Pick Palpate and the Close-up view, then click the lower rib edge at the side.",
-			},
-			feedback = {
-				ID = "Iga terakhir adalah batas atas untuk menentukan titik tengah pinggang.",
-				EN = "The last rib is the upper landmark for the waist midpoint.",
-			},
-		},
-		{
-			id = "find_iliac_crest",
-			text = { ID = "Meraba krista iliaka", EN = "Palpate the iliac crest" },
-			action = { type = "Examine", technique = "Palpate", tool = "Hands", target = "IliacCrest" },
-			points = 1,
-			after = { "consent", "hand_hygiene" },
-			hint = {
-				ID = "Dengan Palpasi, klik puncak tulang panggul di sisi tubuh.",
-				EN = "With Palpate, click the top of the hip bone at the side.",
-			},
-			feedback = {
-				ID = "Krista iliaka adalah batas bawah untuk menentukan titik tengah pinggang.",
-				EN = "The iliac crest is the lower landmark for the waist midpoint.",
-			},
-		},
-		{
-			id = "breathe_out",
-			text = {
-				ID = "Meminta pasien bernapas biasa saat lingkar perut diukur",
-				EN = "Ask the patient to breathe normally for the waist measurement",
-			},
-			action = { type = "Say", choice = "breathe_out" },
-			points = 1,
+			title = { ID = "Tinggi badan", EN = "Height" },
+			only = "height",
 			after = { "consent" },
-			hint = {
-				ID = "Kapan ukuran perut paling tepat dibaca saat bernapas?",
-				EN = "At which point of breathing should you read the waist?",
+			steps = {
+				{
+					id = "explain_height",
+					text = {
+						ID = "Jelaskan mau ngapain (ukur tinggi badan)",
+						EN = "Explain the height measurement",
+					},
+					action = { type = "Say", choice = "explain_height" },
+				},
+				{
+					id = "on_stadiometer",
+					text = {
+						ID = "Posisi antropometri: oksiput, skapula, bokong, tumit menempel",
+						EN = "Position: head, shoulder blades, buttocks and heels touching",
+					},
+					action = { type = "Say", choice = "on_stadiometer" },
+					after = { "remove_shoes" },
+				},
+				{
+					id = "show_vertex",
+					text = {
+						ID = "Tunjukkan vertex dan Frankfort plane",
+						EN = "Point out the vertex and the Frankfort plane",
+					},
+					action = { type = "UseTool", tool = "Palpate", target = "Vertex" },
+				},
+				{
+					id = "breathe_in",
+					text = { ID = "Pasien tarik napas saat diukur", EN = "Ask the patient to breathe in" },
+					action = { type = "Say", choice = "breathe_in" },
+				},
+				{
+					id = "measure_height",
+					text = {
+						ID = "Baca skala dengan mata sejajar garis indeks, ulangi 3x",
+						EN = "Read the scale at eye level, 3 times",
+					},
+					action = { type = "UseTool", tool = "Hand", target = "HeadBar" },
+					times = 3,
+					points = 3,
+					after = { "on_stadiometer", "breathe_in" },
+				},
+				{
+					id = "avg_height",
+					text = { ID = "Rata-rata tinggi badan", EN = "Average height" },
+					action = { type = "Answer", field = "avgHeight" },
+				},
 			},
-			feedback = {
-				ID = "Lingkar perut dibaca pada akhir ekspirasi normal.",
-				EN = "Read the waist at the end of a normal breath out.",
+		},
+		{
+			id = "bmi",
+			title = { ID = "IMT", EN = "BMI" },
+			only = "bmi",
+			steps = {
+				{
+					id = "bmi",
+					text = {
+						ID = "Hitung IMT = BB (kg) ÷ TB² (m)",
+						EN = "Calculate BMI = weight ÷ height²",
+					},
+					action = { type = "Answer", field = "bmi" },
+					points = 2,
+					feedback = {
+						ID = "Tinggi dipakai dalam meter, bukan sentimeter, lalu dikuadratkan.",
+						EN = "Use the height in metres, not centimetres, and square it.",
+					},
+				},
+				{
+					id = "bmi_class",
+					text = { ID = "Interpretasi IMT (Asia Pasifik)", EN = "Interpret the BMI (Asia-Pacific)" },
+					action = { type = "Answer", field = "bmiClass" },
+					points = 2,
+					feedback = {
+						ID = "<18,5 underweight; 18,5–22,9 normal; 23–24,9 at risk; 25–29,9 obesitas I; ≥30 obesitas II.",
+						EN = "<18.5 underweight; 18.5–22.9 normal; 23–24.9 at risk; 25–29.9 obese I; ≥30 obese II.",
+					},
+				},
 			},
 		},
 		{
 			id = "waist",
-			text = {
-				ID = "Mengukur lingkar perut di titik tengah iga terakhir dan krista iliaka (3 kali)",
-				EN = "Measure the waist midway between last rib and iliac crest (3 times)",
-			},
-			action = { type = "UseTool", tool = "TapeMeasure", target = "WaistMidpoint" },
-			points = 3,
-			times = 3,
-			after = { "consent", "hand_hygiene", "find_rib", "find_iliac_crest", "breathe_out" },
-			hint = {
-				ID = "Pilih Pita ukur, lalu klik titik di tengah kedua patokan tadi. Ulangi 3 kali.",
-				EN = "Pick Tape measure, then click halfway between the two landmarks. Repeat 3 times.",
-			},
-			feedback = {
-				ID = "Ukur di titik tengah antara iga terakhir dan krista iliaka, bukan di pusar.",
-				EN = "Measure midway between the last rib and the iliac crest, not at the navel.",
-			},
-		},
-		{
-			id = "hip",
-			text = {
-				ID = "Mengukur lingkar panggul di bagian terlebar (3 kali)",
-				EN = "Measure the hips at their widest part (3 times)",
-			},
-			action = { type = "UseTool", tool = "TapeMeasure", target = "HipWidest" },
-			points = 3,
-			times = 3,
-			after = { "consent", "hand_hygiene" },
-			hint = {
-				ID = "Dengan Pita ukur, klik bagian panggul yang paling lebar. Ulangi 3 kali.",
-				EN = "With the Tape measure, click the widest part of the hips. Repeat 3 times.",
-			},
-			feedback = {
-				ID = "Lingkar panggul diukur di bagian bokong yang paling lebar.",
-				EN = "Measure the hips around the widest part of the buttocks.",
+			title = { ID = "Rasio pinggang-panggul (RLPP)", EN = "Waist-to-hip ratio" },
+			only = "waist",
+			after = { "consent" },
+			steps = {
+				{
+					id = "find_waist",
+					text = {
+						ID = "Tentukan iga terakhir dan krista iliaka",
+						EN = "Find the last rib and the iliac crest",
+					},
+					action = { type = "UseTool", tool = "Palpate", target = { "LowestRib", "IliacCrest" } },
+				},
+				{
+					id = "breathe_out",
+					text = { ID = "Pasien bernapas biasa", EN = "Ask the patient to breathe normally" },
+					action = { type = "Say", choice = "breathe_out" },
+				},
+				{
+					id = "measure_waist",
+					text = {
+						ID = "Ukur lingkar pinggang di titik tengahnya, 3x",
+						EN = "Measure the waist midway between them, 3 times",
+					},
+					action = { type = "UseTool", tool = "TapeMeasure", target = "WaistMidpoint" },
+					times = 3,
+					points = 3,
+					after = { "find_waist", "breathe_out" },
+				},
+				{
+					id = "measure_hip",
+					text = {
+						ID = "Ukur lingkar panggul di bagian terlebar, 3x",
+						EN = "Measure the hips at their widest, 3 times",
+					},
+					action = { type = "UseTool", tool = "TapeMeasure", target = "HipWidest" },
+					times = 3,
+					points = 3,
+				},
+				{
+					id = "avg_waist",
+					text = { ID = "Rata-rata lingkar pinggang", EN = "Average waist" },
+					action = { type = "Answer", field = "avgWaist" },
+				},
+				{
+					id = "avg_hip",
+					text = { ID = "Rata-rata lingkar panggul", EN = "Average hips" },
+					action = { type = "Answer", field = "avgHip" },
+				},
+				{
+					id = "whr",
+					text = {
+						ID = "Hitung RLPP = pinggang ÷ panggul",
+						EN = "Calculate the ratio = waist ÷ hips",
+					},
+					action = { type = "Answer", field = "whr" },
+					points = 2,
+				},
+				{
+					id = "whr_risk",
+					text = { ID = "Interpretasi RLPP (Bray)", EN = "Interpret the ratio (Bray)" },
+					action = { type = "Answer", field = "whrRisk" },
+					feedback = {
+						ID = "Bray: berisiko bila ≥0,95 (pria) atau ≥0,80 (wanita).",
+						EN = "Bray: at risk from 0.95 in men and 0.80 in women.",
+					},
+				},
 			},
 		},
 		{
 			id = "arm",
-			text = {
-				ID = "Mengukur lingkar lengan atas di titik tengah (3 kali)",
-				EN = "Measure the upper arm at its midpoint (3 times)",
-			},
-			action = { type = "UseTool", tool = "TapeMeasure", target = "ArmMidpoint" },
-			points = 3,
-			times = 3,
-			after = { "consent", "hand_hygiene" },
-			hint = {
-				ID = "Dengan Pita ukur, klik titik tengah antara bahu dan siku. Ulangi 3 kali.",
-				EN = "With the Tape measure, click halfway between shoulder and elbow. Repeat 3 times.",
-			},
-			feedback = {
-				ID = "Gunakan titik tengah antara akromion dan olekranon.",
-				EN = "Use the midpoint between the acromion and the olecranon.",
-			},
-		},
-		{
-			id = "avg_weight",
-			text = { ID = "Rata-rata berat badan", EN = "Average weight" },
-			action = { type = "Answer", field = "avgWeight" },
-			points = 1,
-			hint = {
-				ID = "Lihat tab Hasil ukur, hitung rata-ratanya, lalu isi Lembar kerja.",
-				EN = "Average the values in the Readings tab, then fill in the Worksheet.",
-			},
-			feedback = { ID = "Jumlahkan 3 hasil, lalu bagi 3.", EN = "Add the 3 readings and divide by 3." },
-		},
-		{
-			id = "avg_height",
-			text = { ID = "Rata-rata tinggi badan", EN = "Average height" },
-			action = { type = "Answer", field = "avgHeight" },
-			points = 1,
-			feedback = { ID = "Jumlahkan 3 hasil, lalu bagi 3.", EN = "Add the 3 readings and divide by 3." },
-		},
-		{
-			id = "avg_waist",
-			text = { ID = "Rata-rata lingkar perut", EN = "Average waist" },
-			action = { type = "Answer", field = "avgWaist" },
-			points = 1,
-			feedback = { ID = "Jumlahkan 3 hasil, lalu bagi 3.", EN = "Add the 3 readings and divide by 3." },
-		},
-		{
-			id = "avg_hip",
-			text = { ID = "Rata-rata lingkar panggul", EN = "Average hips" },
-			action = { type = "Answer", field = "avgHip" },
-			points = 1,
-			feedback = { ID = "Jumlahkan 3 hasil, lalu bagi 3.", EN = "Add the 3 readings and divide by 3." },
-		},
-		{
-			id = "avg_arm",
-			text = { ID = "Rata-rata lingkar lengan atas", EN = "Average upper arm" },
-			action = { type = "Answer", field = "avgArm" },
-			points = 1,
-			feedback = { ID = "Jumlahkan 3 hasil, lalu bagi 3.", EN = "Add the 3 readings and divide by 3." },
-		},
-		{
-			id = "bmi",
-			text = { ID = "Indeks massa tubuh (IMT)", EN = "Body mass index (BMI)" },
-			action = { type = "Answer", field = "bmi" },
-			points = 2,
-			hint = {
-				ID = "Berat (kg) dibagi kuadrat tinggi (meter, bukan cm).",
-				EN = "Weight (kg) divided by height squared (metres, not cm).",
-			},
-			feedback = {
-				ID = "IMT = berat (kg) / tinggi (m) x tinggi (m).",
-				EN = "BMI = weight (kg) / (height (m) x height (m)).",
+			title = { ID = "LILA", EN = "Upper arm" },
+			only = "arm",
+			after = { "consent" },
+			steps = {
+				{
+					id = "explain_arm",
+					text = {
+						ID = "Jelaskan mau ngapain (ukur lingkar lengan atas)",
+						EN = "Explain the arm measurement",
+					},
+					action = { type = "Say", choice = "explain_arm" },
+				},
+				{
+					id = "ask_arm",
+					text = {
+						ID = "Tanyakan lengan yang tidak aktif, lengan baju disingsingkan",
+						EN = "Ask for the less active arm and roll up the sleeve",
+					},
+					action = { type = "Say", choice = "ask_arm" },
+				},
+				{
+					id = "find_arm",
+					text = {
+						ID = "Tunjukkan letak acromion dan olecranon",
+						EN = "Find the acromion and olecranon",
+					},
+					action = { type = "UseTool", tool = "Palpate", target = { "Acromion", "Olecranon" } },
+					after = { "ask_arm" },
+				},
+				{
+					id = "relax_arm",
+					text = { ID = "Lengan lurus dan rileks", EN = "Arm straight and relaxed" },
+					action = { type = "Say", choice = "relax_arm" },
+				},
+				{
+					id = "measure_arm",
+					text = {
+						ID = "Lingkarkan pita di titik tengah: pas, tidak menekan; ulangi 3x",
+						EN = "Tape around the midpoint: snug, not tight; 3 times",
+					},
+					action = { type = "UseTool", tool = "TapeMeasure", target = "ArmMidpoint" },
+					times = 3,
+					points = 3,
+					after = { "find_arm", "relax_arm" },
+				},
+				{
+					id = "avg_arm",
+					text = { ID = "Rata-rata LILA", EN = "Average upper arm" },
+					action = { type = "Answer", field = "avgArm" },
+				},
+				{
+					id = "arm_risk",
+					text = {
+						ID = "Interpretasi LILA (WUS)",
+						EN = "Interpret the result (women of childbearing age)",
+					},
+					action = { type = "Answer", field = "armRisk" },
+					points = 2,
+					feedback = {
+						ID = "WUS: normal ≥23,5 cm; berisiko KEK bila <23,5 cm.",
+						EN = "Normal from 23.5 cm; below that there is a risk of chronic energy deficiency.",
+					},
+				},
 			},
 		},
 		{
-			id = "bmi_class",
-			text = { ID = "Klasifikasi IMT Asia-Pasifik", EN = "Asia-Pacific BMI class" },
-			action = { type = "Answer", field = "bmiClass" },
-			points = 2,
-			hint = {
-				ID = "Pada tabel Asia-Pasifik, berat badan lebih dimulai dari 23.",
-				EN = "In the Asia-Pacific table, overweight starts at 23.",
-			},
-			feedback = {
-				ID = "Asia-Pasifik: <18,5 kurang; 18,5-22,9 normal; 23-24,9 lebih; 25-29,9 obesitas I; >=30 obesitas II.",
-				EN = "Asia-Pacific: <18.5 under; 18.5-22.9 normal; 23-24.9 over; 25-29.9 obese I; >=30 obese II.",
+			id = "baby_weight",
+			title = { ID = "Berat badan bayi", EN = "Baby weight" },
+			only = "baby",
+			after = { "consent" },
+			steps = {
+				{
+					id = "explain_baby_weight",
+					text = {
+						ID = "Jelaskan mau ngapain ke ibu/pendamping",
+						EN = "Explain the weighing to the mother",
+					},
+					action = { type = "Say", choice = "explain_weight" },
+				},
+				{
+					id = "lay_cloth",
+					text = { ID = "Taruh alas kain di atas timbangan", EN = "Lay a cloth on the scale" },
+					action = { type = "UseTool", tool = "Hand", target = "Cloth" },
+				},
+				{
+					id = "calibrate_baby",
+					text = { ID = "Kalibrasi/tara ke angka 0", EN = "Set the scale to 0" },
+					action = { type = "UseTool", tool = "Hand", target = "BabyZero" },
+					points = 2,
+					after = { "lay_cloth" },
+					feedback = {
+						ID = "Tara dilakukan setelah alas kain dipasang, supaya berat kain tidak terhitung.",
+						EN = "Set it to 0 after laying the cloth, so the cloth is not weighed.",
+					},
+				},
+				{
+					id = "undress_baby",
+					text = {
+						ID = "Lepas pakaian tebal, sepatu, dan aksesoris bayi",
+						EN = "Take off thick clothes, shoes and accessories",
+					},
+					action = { type = "Say", choice = "baby_undress" },
+				},
+				{
+					id = "baby_on_scale",
+					text = {
+						ID = "Baringkan bayi di tengah timbangan, tangan menjaga tanpa menyentuh",
+						EN = "Lay the baby in the middle, hands close but not touching",
+					},
+					action = { type = "Say", choice = "baby_on_scale" },
+					after = { "calibrate_baby", "undress_baby" },
+				},
+				{
+					id = "weigh_baby",
+					text = {
+						ID = "Baca angka saat stabil, mata sejajar, ulangi 3x",
+						EN = "Read the steady value at eye level, 3 times",
+					},
+					action = { type = "UseTool", tool = "Hand", target = "BabyScaleDisplay" },
+					times = 3,
+					points = 3,
+					after = { "baby_on_scale" },
+				},
+				{
+					id = "avg_baby_weight",
+					text = { ID = "Rata-rata berat bayi", EN = "Average baby weight" },
+					action = { type = "Answer", field = "avgWeight" },
+				},
 			},
 		},
 		{
-			id = "whr",
-			text = { ID = "Rasio lingkar perut-panggul", EN = "Waist-to-hip ratio" },
-			action = { type = "Answer", field = "whr" },
-			points = 2,
-			hint = {
-				ID = "Lingkar perut dibagi lingkar panggul, dua angka desimal.",
-				EN = "Waist divided by hips, to two decimals.",
+			id = "baby_length",
+			title = { ID = "Panjang badan bayi", EN = "Baby length" },
+			only = "baby",
+			after = { "consent" },
+			steps = {
+				{
+					id = "explain_baby_length",
+					text = {
+						ID = "Jelaskan mau ngapain ke ibu; butuh 2 orang",
+						EN = "Explain it; two people are needed",
+					},
+					action = { type = "Say", choice = "explain_height" },
+				},
+				{
+					id = "baby_on_board",
+					text = {
+						ID = "Baringkan telentang, pendamping menahan kepala di papan kepala",
+						EN = "Lay the baby on its back, with the mother holding the head to the board",
+					},
+					action = { type = "Say", choice = "baby_on_board" },
+					after = { "undress_baby" },
+				},
+				{
+					id = "baby_straighten",
+					text = {
+						ID = "Luruskan lutut dengan tekanan ringan, telapak kaki tegak",
+						EN = "Gently straighten the knees, soles upright",
+					},
+					action = { type = "Say", choice = "baby_straighten" },
+					after = { "baby_on_board" },
+				},
+				{
+					id = "measure_length",
+					text = {
+						ID = "Geser papan kaki sampai menempel, baca skala, ulangi 3x",
+						EN = "Slide the footboard to the soles and read, 3 times",
+					},
+					action = { type = "UseTool", tool = "Hand", target = "FootBoard" },
+					times = 3,
+					points = 3,
+					after = { "baby_straighten" },
+				},
+				{
+					id = "avg_length",
+					text = { ID = "Rata-rata panjang badan", EN = "Average length" },
+					action = { type = "Answer", field = "avgHeight" },
+				},
 			},
-			feedback = { ID = "Rasio = lingkar perut / lingkar panggul.", EN = "Ratio = waist / hips." },
 		},
 		{
-			id = "whr_risk",
-			text = {
-				ID = "Risiko metabolik menurut rasio",
-				EN = "Metabolic risk from the ratio",
-			},
-			action = { type = "Answer", field = "whrRisk" },
-			points = 1,
-			hint = {
-				ID = "Batasnya 0,90 untuk laki-laki dan 0,85 untuk perempuan.",
-				EN = "The cut-off is 0.90 for men and 0.85 for women.",
-			},
-			feedback = {
-				ID = "Risiko meningkat bila rasio >=0,90 (laki-laki) atau >=0,85 (perempuan).",
-				EN = "Risk is raised at >=0.90 for men and >=0.85 for women.",
+			id = "child",
+			title = { ID = "Anak: TB/U dan IMT/U", EN = "Child: height and BMI for age" },
+			only = "child",
+			steps = {
+				{
+					id = "age_months",
+					text = {
+						ID = "Hitung umur anak dalam bulan penuh",
+						EN = "Calculate the age in full months",
+					},
+					action = { type = "Answer", field = "ageMonths" },
+					points = 2,
+					feedback = {
+						ID = "Hitung bulan penuh saja; selisih hari yang belum genap sebulan diabaikan.",
+						EN = "Count full months only and ignore the days left over.",
+					},
+				},
+				{
+					id = "child_bmi",
+					text = { ID = "Hitung IMT", EN = "Calculate the BMI" },
+					action = { type = "Answer", field = "bmi" },
+					points = 2,
+				},
+				{
+					id = "height_for_age",
+					text = {
+						ID = "Plot TB/U dan sebutkan statusnya",
+						EN = "Plot height for age and give the class",
+					},
+					action = { type = "Answer", field = "heightForAge" },
+					points = 2,
+					feedback = {
+						ID = "TB/U: < −3 SD sangat pendek; −3 s.d. < −2 SD pendek; −2 s.d. +3 SD normal; > +3 SD tinggi.",
+						EN = "Below −3 SD severely stunted; −3 to −2 stunted; −2 to +3 normal; above +3 tall.",
+					},
+				},
+				{
+					id = "bmi_for_age",
+					text = {
+						ID = "Plot IMT/U dan sebutkan statusnya",
+						EN = "Plot BMI for age and give the class",
+					},
+					action = { type = "Answer", field = "bmiForAge" },
+					points = 2,
+					feedback = {
+						ID = "IMT/U 0–60 bulan: −2 s.d. +1 SD gizi normal; > +1 s.d. +2 SD berisiko gizi lebih.",
+						EN = "At 0–60 months, −2 to +1 SD is normal and +1 to +2 is a risk of overweight.",
+					},
+				},
 			},
 		},
 		{
-			id = "close",
-			text = {
-				ID = "Menyampaikan hasil dan menutup pemeriksaan",
-				EN = "Share the results and close the examination",
-			},
-			action = { type = "Say", choice = "close" },
-			points = 1,
-			after = { "weigh", "height", "waist", "hip", "arm" },
-			hint = {
-				ID = "Tutup setelah semua pengukuran selesai.",
-				EN = "Close once every measurement is done.",
-			},
-			feedback = {
-				ID = "Sampaikan hasil dan beri kesempatan bertanya.",
-				EN = "Share the results and invite questions.",
-			},
-		},
-		{
-			id = "hand_hygiene_end",
-			text = { ID = "Mencuci tangan setelah kontak", EN = "Clean your hands after contact" },
-			action = { type = "UseTool", tool = "Sanitizer", target = "OwnHands" },
-			points = 2,
-			critical = true,
-			after = { "hand_hygiene", "weigh", "height", "waist", "hip", "arm" },
-			hint = {
-				ID = "Cuci tangan lagi setelah selesai.",
-				EN = "Clean your hands again when you finish.",
-			},
-			feedback = {
-				ID = "Cuci tangan setelah menyentuh pasien melindungi Anda dan pasien berikutnya.",
-				EN = "Hand hygiene after contact protects you and the next patient.",
+			id = "closing",
+			title = { ID = "Penutup", EN = "Closing" },
+			after = { "consent" },
+			steps = {
+				"brief_result",
+				{
+					use = "dress",
+					text = {
+						ID = "Pemeriksaan selesai, pasien pakai alas kaki/baju lagi",
+						EN = "Finish and let the patient get dressed",
+					},
+					action = { type = "Say", choice = { "exam_done", "dress" } },
+					after = {},
+				},
+				{ use = "wash_end", after = { "brief_result" } },
+				"anything_to_add",
+				"thanks",
 			},
 		},
 	},

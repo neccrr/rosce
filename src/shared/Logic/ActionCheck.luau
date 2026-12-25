@@ -7,7 +7,6 @@ local MAX_LENGTH = 40
 
 local FIELDS: { [string]: { string } } = {
 	UseTool = { "tool", "target" },
-	Examine = { "tool", "technique", "target" },
 	Say = { "choice" },
 	Equip = { "item" },
 	Remove = { "item" },
@@ -49,14 +48,19 @@ function ActionCheck.clean(raw: any): Types.Action?
 	return action
 end
 
--- True if the station offers this action at all: the tool, the place and the line exist.
+-- True if the station offers this action at all: the tool, place or line exists.
 function ActionCheck.isOffered(checklist: Types.Checklist, action: Types.Action): boolean
-	if action.type == "UseTool" or action.type == "Examine" then
+	if action.type == "UseTool" then
+		if action.target == "OwnHands" then
+			return action.tool == "Sink" or action.tool == "HandRub"
+		elseif action.tool == "Hand" then
+			return table.find(checklist.props, action.target) ~= nil
+		end
 		for _, tool in checklist.tools do
-			if tool.id == action.tool then
-				return tool.action == action.type
-					and tool.technique == action.technique
-					and table.find(tool.targets, action.target :: string) ~= nil
+			if tool.id == action.tool and not tool.moves then
+				return if tool.instant
+					then tool.instant == action.target
+					else table.find(checklist.places, action.target) ~= nil
 			end
 		end
 		return false
@@ -67,8 +71,22 @@ function ActionCheck.isOffered(checklist: Types.Checklist, action: Types.Action)
 			end
 		end
 		return false
+	elseif action.type == "Equip" or action.type == "Remove" then
+		return checklist.items[action.item] ~= nil
+	elseif action.type == "MoveJoint" then
+		if action.style ~= "Active" and action.style ~= "Passive" then
+			return false
+		end
+		for _, movement in checklist.rom[action.joint] or {} do
+			if movement.id == action.movement then
+				return true
+			end
+		end
+		return false
+	elseif action.type == "Answer" then
+		return checklist.fields[action.field] ~= nil
 	end
-	return true
+	return false
 end
 
 return ActionCheck

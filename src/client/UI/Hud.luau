@@ -1,6 +1,7 @@
 --!strict
--- The station screen: top bar, checklist, tools, and the talk, readings and
--- worksheet tabs. It draws `View` and never changes it; every input goes to Actions.
+-- The interface on top of the 3D view: a bar with title and timer, the checklist,
+-- the tools at the bottom, and one panel that opens on the right. It draws `View`
+-- and never changes it, apart from scroll positions; every input goes to Actions.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -11,30 +12,37 @@ local Make = require(script.Parent.Make)
 local Theme = require(script.Parent.Theme)
 local Types = require(ReplicatedStorage.Shared.Types)
 
-export type Tab = "talk" | "readings" | "worksheet"
+export type Panel = "talk" | "notes" | "answers" | "joint"
+export type Note = { label: Types.Text, text: Types.Text?, reading: Types.Reading?, status: string }
 
 export type View = {
 	start: Types.StationStart,
-	tab: Tab,
+	panel: Panel?,
+	topic: string,
+	joint: string?,
+	checklistOpen: boolean,
 	tool: string?,
-	closeUp: boolean,
+	held: { [string]: boolean }, -- tools picked up from the trolley
+	worn: { string },
 	ticks: number,
 	progress: { [string]: number },
 	display: Types.Text?,
-	readings: { { reading: Types.Reading, status: string } },
+	notes: { Note },
 	spoken: { [string]: boolean },
 	drafts: { [string]: string },
 	answerStatus: { [string]: string },
 	toast: { text: () -> string, tone: string }?,
 	confirming: string?, -- "finish" | "leave"
 	scroll: { [string]: Vector2 },
-	shownStep: string?, -- the step the checklist last scrolled to
 }
 
 export type Actions = {
-	setTab: (tab: Tab) -> (),
+	openPanel: (panel: Panel?) -> (),
+	setTopic: (topic: string) -> (),
+	toggleChecklist: () -> (),
 	pickTool: (tool: Types.Tool) -> (),
-	setCloseUp: (closeUp: boolean) -> (),
+	takeOff: (item: string) -> (),
+	moveJoint: (movement: string) -> (),
 	say: (choice: string) -> (),
 	draft: (field: string, text: string) -> (),
 	answer: (field: string, value: string | number) -> (),
@@ -43,236 +51,342 @@ export type Actions = {
 	toggleLanguage: () -> (),
 }
 
-local LEFT_WIDTH = 290
-local RIGHT_WIDTH = 330
-local TOP = 76
+local TOPICS = {
+	"opening",
+	"identity",
+	"illness",
+	"past",
+	"family",
+	"social",
+	"explain",
+	"position",
+	"wash",
+	"closing",
+}
+
 local MARGIN = 10
+local ROBLOX_BAR = 58 -- Roblox's own buttons sit in the top corners
+local LEFT_WIDTH = 270
+local RIGHT_WIDTH = 330
 
 local Hud = {}
 
--- Keeps the scroll position when the panel is drawn again. `reveal` is a row to
--- bring into view instead. Both wait one frame, until the content has its size.
-local function restoreScroll(view: View, name: string, scroll: any, reveal: any)
+Hud.topics = TOPICS
+
+-- Keeps the scroll position when the panel is drawn again, once its content has a size.
+local function restoreScroll(view: View, name: string, scroll: any)
 	task.spawn(function()
 		RunService.RenderStepped:Wait()
 		if not scroll.Parent then
 			return
 		end
-		if reveal then
-			local offset = reveal.AbsolutePosition.Y - scroll.AbsolutePosition.Y
-			scroll.CanvasPosition = Vector2.new(0, math.max(0, offset - scroll.AbsoluteSize.Y / 3))
-		elseif view.scroll[name] then
+		if view.scroll[name] then
 			scroll.CanvasPosition = view.scroll[name]
 		end
-		view.scroll[name] = scroll.CanvasPosition
 		scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
 			view.scroll[name] = scroll.CanvasPosition
 		end)
 	end)
 end
 
-local function topBar(parent: Instance, view: View, actions: Actions): any
-	local start = view.start
-	local patient = start.patient
-	local bar = Make.panel({
-		Name = "TopBar",
-		Position = UDim2.fromOffset(MARGIN, MARGIN),
-		Size = UDim2.new(1, -2 * MARGIN, 0, TOP - 2 * MARGIN + 2),
-		Parent = parent,
-	}, { Make.padding(14, 6) })
-
-	local mode = Locale.get(if start.mode == "Exam" then "exam" else "practice")
-	local position = if start.total > 1
-		then ` · {Locale.get("stationCount", start.position, start.total)}`
-		else ""
-	Make.text(`{Locale.pick(start.title)} · {mode}{position}`, {
-		Font = Theme.bold,
-		TextWrapped = false,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		AutomaticSize = Enum.AutomaticSize.None,
-		Size = UDim2.new(0.42, 0, 0, 22),
-		Parent = bar,
-	})
-	Make.text(Locale.get("patientLine", patient.name, patient.age, Locale.get("sex" .. patient.sex)), {
-		TextSize = Theme.small,
-		TextColor3 = Theme.muted,
-		TextWrapped = false,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		AutomaticSize = Enum.AutomaticSize.None,
-		Position = UDim2.fromOffset(0, 24),
-		Size = UDim2.new(0.42, 0, 0, 20),
-		Parent = bar,
-	})
-
-	local timer = Make.text(Locale.get("noTimer"), {
-		Name = "Timer",
-		Font = Theme.bold,
-		TextSize = if start.endsAt then 26 else Theme.small,
-		TextColor3 = if start.endsAt then Theme.ink else Theme.muted,
-		AutomaticSize = Enum.AutomaticSize.None,
-		Position = UDim2.fromScale(0.42, 0),
-		Size = UDim2.new(0.13, 0, 1, 0),
-		TextXAlignment = Enum.TextXAlignment.Center,
-		TextYAlignment = Enum.TextYAlignment.Center,
-		Parent = bar,
-	})
-	Make.text(Locale.get("ticks", view.ticks), {
-		TextSize = Theme.small,
-		AutomaticSize = Enum.AutomaticSize.None,
-		Position = UDim2.fromScale(0.55, 0),
-		Size = UDim2.new(0.15, 0, 1, 0),
-		TextXAlignment = Enum.TextXAlignment.Center,
-		TextYAlignment = Enum.TextYAlignment.Center,
-		Parent = bar,
-	})
-
-	local finishing = view.confirming == "finish"
-	local leaving = view.confirming == "leave"
-	Make.new("Frame", {
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.new(0.3, 0, 1, 0),
-		Parent = bar,
-	}, {
-		Make.list({
-			FillDirection = Enum.FillDirection.Horizontal,
-			HorizontalAlignment = Enum.HorizontalAlignment.Right,
-			VerticalAlignment = Enum.VerticalAlignment.Center,
-		}),
-		Make.button("ID/EN", nil, actions.toggleLanguage, {
-			Name = "Language",
-			Size = UDim2.new(0.22, -8, 1, 0),
-			TextSize = Theme.small,
-			LayoutOrder = 1,
-		}),
-		Make.button(
-			Locale.get(if leaving then "confirmLeave" else "leave"),
-			if leaving then "danger" else nil,
-			actions.leave,
-			{ Name = "Leave", Size = UDim2.new(0.36, -8, 1, 0), LayoutOrder = 2 }
-		),
-		Make.button(
-			Locale.get(if finishing then "confirmFinish" else "finishStation"),
-			"primary",
-			actions.finish,
-			{
-				Name = "Finish",
-				Size = UDim2.new(0.42, 0, 1, 0),
-				LayoutOrder = 3,
-			}
-		),
-	})
-	return timer
+function Hud.isComplete(view: View, step: Types.Step): boolean
+	return (view.progress[step.id] or 0) >= Hud.timesOf(step)
 end
 
-local function checklistPanel(parent: Instance, view: View)
+function Hud.timesOf(step: Types.Step): number
+	for _, value in step.action :: any do
+		if type(value) == "table" then
+			return #value
+		end
+	end
+	return step.times or 1
+end
+
+-- The first step that is not finished yet (Practice only).
+function Hud.nextStep(view: View): Types.Step?
+	for _, step in view.start.steps or {} do
+		if not Hud.isComplete(view, step) then
+			return step
+		end
+	end
+	return nil
+end
+
+local function single(props: { [string]: any }): { [string]: any }
+	props.TextWrapped = false
+	props.TextTruncate = Enum.TextTruncate.AtEnd
+	props.AutomaticSize = Enum.AutomaticSize.None
+	return props
+end
+
+local function topBar(parent: Instance, view: View): any
+	local start = view.start
+	local bar = Make.panel({
+		Name = "TopBar",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, MARGIN),
+		Size = UDim2.fromOffset(470, 44),
+		Parent = parent,
+	}, { Make.padding(14, 4) })
+	local position = if start.total > 1 then `{start.position}/{start.total} · ` else ""
+	Make.text(
+		position .. Locale.pick(start.title),
+		single({
+			Font = Theme.bold,
+			Size = UDim2.new(0.56, 0, 1, 0),
+			TextYAlignment = Enum.TextYAlignment.Center,
+			Parent = bar,
+		})
+	)
+	Make.text(
+		Locale.get("ticks", view.ticks),
+		single({
+			TextSize = Theme.small,
+			TextColor3 = Theme.good,
+			Font = Theme.medium,
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.fromScale(1, 0),
+			Size = UDim2.new(0.22, 0, 1, 0),
+			TextXAlignment = Enum.TextXAlignment.Right,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			Parent = bar,
+		})
+	)
+	return Make.text(
+		Locale.get("noTimer"),
+		single({
+			Name = "Timer",
+			Font = Theme.bold,
+			TextSize = if start.endsAt then 24 else Theme.small,
+			TextColor3 = if start.endsAt then Theme.ink else Theme.muted,
+			Position = UDim2.fromScale(0.57, 0),
+			Size = UDim2.new(0.2, 0, 1, 0),
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			Parent = bar,
+		})
+	)
+end
+
+local function checkRow(view: View, step: Types.Step, isCurrent: boolean, order: number): any
+	local complete = Hud.isComplete(view, step)
+	local count, times = view.progress[step.id] or 0, Hud.timesOf(step)
+	local label = Locale.pick(step.text)
+	if times > 1 and not complete then
+		label ..= ` ({count}/{times})`
+	end
+	if step.critical then
+		label ..= ` · {Locale.get("critical")}`
+	end
+	return Make.stack({
+		LayoutOrder = order,
+		BackgroundTransparency = if isCurrent then 0 else 1,
+		BackgroundColor3 = Theme.accentSoft,
+	}, {
+		Make.corner(6),
+		Make.padding(6, 4),
+		Make.text(if complete then "✓" else "○", {
+			Size = UDim2.fromOffset(18, 18),
+			AutomaticSize = Enum.AutomaticSize.None,
+			Font = Theme.bold,
+			TextSize = Theme.small,
+			TextColor3 = if complete then Theme.good else Theme.muted,
+		}),
+		Make.stack({ Position = UDim2.fromOffset(22, 0), Size = UDim2.new(1, -22, 0, 0) }, {
+			Make.list({ Padding = UDim.new(0, 2) }),
+			Make.text(label, {
+				TextSize = Theme.small,
+				Font = if isCurrent then Theme.bold else Theme.regular,
+				TextColor3 = if complete then Theme.muted else Theme.ink,
+				LayoutOrder = 1,
+			}),
+			if isCurrent and step.hint
+				then Make.text(`{Locale.get("nextHint")}: {Locale.pick(step.hint)}`, {
+					Name = "Hint",
+					TextSize = Theme.small,
+					TextColor3 = Theme.accent,
+					LayoutOrder = 2,
+				})
+				else false,
+		}),
+	})
+end
+
+-- One section of the checklist at a time keeps the view of the room open.
+local function checklistPanel(parent: Instance, view: View, actions: Actions)
 	local steps = view.start.steps
 	if not steps then
 		return
 	end
-	local panel = Make.panel({
-		Name = "ChecklistPanel",
-		Position = UDim2.fromOffset(MARGIN, TOP),
-		Size = UDim2.new(0, LEFT_WIDTH, 1, -TOP - MARGIN),
-		Parent = parent,
-	}, { Make.padding(12) })
-
-	local scroll = Make.scroll({ Name = "ChecklistScroll", Size = UDim2.fromScale(1, 1) })
-	local current: Types.Step? = nil
-	local currentRow: any = nil
-	for index, step in steps do
-		local count = view.progress[step.id] or 0
-		local times = step.times or 1
-		local complete = count >= times
-		if not complete and not current then
-			current = step
-		end
-		local isCurrent = current == step
-		local label = Locale.pick(step.text)
-		if times > 1 and count > 0 and not complete then
-			label ..= ` ({count}/{times})`
-		end
-		local row = Make.stack({
-			LayoutOrder = index + 10,
-			BackgroundTransparency = if isCurrent then 0 else 1,
-			BackgroundColor3 = Theme.accentSoft,
-			Parent = scroll,
-		}, {
-			Make.corner(6),
-			Make.padding(6, 5),
-			Make.new("Frame", {
-				Size = UDim2.fromOffset(18, 18),
-				Position = UDim2.fromOffset(0, 1),
-				BackgroundColor3 = if complete then Theme.good else Theme.surface,
-			}, {
-				Make.corner(4),
-				Make.stroke(if complete then Theme.good else Theme.muted),
-				if complete
-					then Make.text("✓", {
-						Size = UDim2.fromScale(1, 1),
-						AutomaticSize = Enum.AutomaticSize.None,
-						Font = Theme.bold,
-						TextSize = 15,
-						TextColor3 = Theme.onAccent,
-						TextXAlignment = Enum.TextXAlignment.Center,
-						TextYAlignment = Enum.TextYAlignment.Center,
-					})
-					else false,
-			}),
-			Make.stack({ Position = UDim2.fromOffset(26, 0), Size = UDim2.new(1, -26, 0, 0) }, {
-				Make.list({ Padding = UDim.new(0, 1) }),
-				Make.text(label, {
-					TextSize = Theme.small,
-					Font = if isCurrent then Theme.bold else Theme.regular,
-					TextColor3 = if complete then Theme.muted else Theme.ink,
-					LayoutOrder = 1,
-				}),
-				if step.critical
-					then Make.text(Locale.get("critical"), {
-						TextSize = 13,
-						Font = Theme.bold,
-						TextColor3 = Theme.bad,
-						LayoutOrder = 2,
-					})
-					else false,
-				if isCurrent and step.hint
-					then Make.text(`{Locale.get("nextHint")}: {Locale.pick(step.hint)}`, {
-						Name = "Hint",
-						TextSize = Theme.small,
-						TextColor3 = Theme.accent,
-						LayoutOrder = 3,
-					})
-					else false,
-			}),
-		})
-		if isCurrent then
-			currentRow = row
+	local done = 0
+	for _, step in steps do
+		if Hud.isComplete(view, step) then
+			done += 1
 		end
 	end
-	Make.text(Locale.get("checklist"), {
-		Font = Theme.bold,
-		TextSize = Theme.heading,
-		LayoutOrder = 1,
-		Parent = scroll,
-	})
+	Make.button(
+		`{if view.checklistOpen then "▾" else "▸"} {Locale.get("checklist")} {done}/{#steps}`,
+		nil,
+		actions.toggleChecklist,
+		{
+			Name = "ChecklistToggle",
+			Position = UDim2.fromOffset(MARGIN, ROBLOX_BAR),
+			Size = UDim2.fromOffset(LEFT_WIDTH, 38),
+			TextSize = Theme.small,
+			Font = Theme.bold,
+			Parent = parent,
+		}
+	)
+	if not view.checklistOpen then
+		return
+	end
+	local panel = Make.panel({
+		Name = "ChecklistPanel",
+		BackgroundTransparency = 0.08,
+		Position = UDim2.fromOffset(MARGIN, ROBLOX_BAR + 44),
+		Size = UDim2.new(0, LEFT_WIDTH, 0.52, 0),
+		Parent = parent,
+	}, { Make.padding(8) })
+	local scroll = Make.scroll({ Name = "ChecklistScroll", Size = UDim2.fromScale(1, 1) })
+	local nextStep = Hud.nextStep(view)
+	if not nextStep then
+		Make.text(Locale.get("allDone"), { Font = Theme.bold, TextColor3 = Theme.good, Parent = scroll })
+		scroll.Parent = panel
+		return
+	end
+	for _, section in view.start.sections do
+		if section.id == nextStep.section then
+			Make.text(Locale.pick(section.title), { Font = Theme.bold, LayoutOrder = 0, Parent = scroll })
+		end
+	end
+	-- Finished steps of the section go below, so the next one is always in sight.
+	local order = 0
+	for _, step in steps do
+		if step.section == nextStep.section then
+			order += 1
+			local place = if Hud.isComplete(view, step) then order + 1000 else order
+			checkRow(view, step, step == nextStep, place).Parent = scroll
+		end
+	end
 	scroll.Parent = panel
-	-- Follow the next step, but leave the player's own scrolling alone otherwise.
-	local currentId = if current then current.id else nil
-	local moved = currentId ~= view.shownStep
-	view.shownStep = currentId
-	restoreScroll(view, "checklist", scroll, if moved then currentRow else nil)
+	restoreScroll(view, `checklist {nextStep.id}`, scroll)
 end
 
-local function talkTab(scroll: Instance, view: View, actions: Actions)
-	Make.text(Locale.pick(view.start.intro), { TextColor3 = Theme.muted, LayoutOrder = 0, Parent = scroll })
+local function menuColumn(parent: Instance, view: View, actions: Actions)
+	local column = Make.new("Frame", {
+		Name = "Menu",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -MARGIN, 0, MARGIN),
+		Size = UDim2.fromOffset(RIGHT_WIDTH, 40),
+		Parent = parent,
+	}, {
+		Make.list({ FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6) }),
+	})
+	local finishing, leaving = view.confirming == "finish", view.confirming == "leave"
+	local function add(
+		order: number,
+		name: string,
+		text: string,
+		width: number,
+		style: string?,
+		act: () -> ()
+	)
+		Make.button(text, style, act, {
+			Name = name,
+			Size = UDim2.new(width, -5, 1, 0),
+			TextSize = Theme.small,
+			LayoutOrder = order,
+			Parent = column,
+		})
+	end
+	add(1, "Language", "ID/EN", 0.22, nil, actions.toggleLanguage)
+	add(
+		2,
+		"Leave",
+		Locale.get(if leaving then "confirmLeave" else "leave"),
+		0.36,
+		if leaving then "danger" else nil,
+		actions.leave
+	)
+	add(
+		3,
+		"Finish",
+		Locale.get(if finishing then "confirmFinish" else "finishStation"),
+		0.42,
+		"primary",
+		actions.finish
+	)
+
+	local tabs = Make.new("Frame", {
+		Name = "Tabs",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -MARGIN, 0, MARGIN + 46),
+		Size = UDim2.fromOffset(RIGHT_WIDTH, 38),
+		Parent = parent,
+	}, {
+		Make.list({ FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6) }),
+	})
+	local names: { Panel } = { "talk", "notes", "answers" }
+	for index, name in names do
+		local open = view.panel == name
+		Make.button(Locale.get(name), if open then "primary" else nil, function()
+			actions.openPanel(if open then nil else name)
+		end, {
+			Name = name,
+			Size = UDim2.new(1 / 3, -4, 1, 0),
+			TextSize = Theme.small,
+			LayoutOrder = index,
+			Parent = tabs,
+		})
+	end
+end
+
+local function talkPanel(scroll: Instance, view: View, actions: Actions)
+	Make.text(Locale.pick(view.start.intro), {
+		TextSize = Theme.small,
+		TextColor3 = Theme.muted,
+		LayoutOrder = 0,
+		Parent = scroll,
+	})
+	local present: { [string]: boolean } = {}
+	for _, line in view.start.dialogue do
+		present[line.topic] = true
+	end
+	local grid = Make.stack({ Name = "Topics", LayoutOrder = 1, Parent = scroll }, {
+		Make.new("UIGridLayout", {
+			CellSize = UDim2.new(1 / 3, -4, 0, 32),
+			CellPadding = UDim2.fromOffset(6, 6),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
+	for index, topic in TOPICS do
+		if present[topic] then
+			Make.button(
+				Locale.get("topic_" .. topic),
+				if view.topic == topic then "primary" else nil,
+				function()
+					actions.setTopic(topic)
+				end,
+				{ Name = "topic_" .. topic, TextSize = 14, LayoutOrder = index, Parent = grid }
+			)
+		end
+	end
 	for index, line in view.start.dialogue do
+		if line.topic ~= view.topic then
+			continue
+		end
 		local spoken = view.spoken[line.id] == true
-		Make.button(Locale.pick(line.text), nil, function()
+		local text = Locale.pick(line.text)
+		if line.to then
+			text = `[{Locale.get("toExaminer")}] {text}`
+		end
+		local button = Make.button(text, nil, function()
 			actions.say(line.id)
 		end, {
 			Name = line.id,
-			LayoutOrder = index,
+			LayoutOrder = index + 1,
 			AutomaticSize = Enum.AutomaticSize.Y,
 			TextSize = Theme.small,
 			TextXAlignment = Enum.TextXAlignment.Left,
@@ -280,20 +394,20 @@ local function talkTab(scroll: Instance, view: View, actions: Actions)
 			TextColor3 = if spoken then Theme.muted else Theme.ink,
 			Parent = scroll,
 		})
-		Make.padding(12, 9).Parent = scroll:FindFirstChild(line.id)
+		Make.padding(12, 9).Parent = button
 	end
 end
 
-local function readingsTab(scroll: Instance, view: View)
+local function notesPanel(scroll: Instance, view: View)
 	if view.display then
 		Make.text(Locale.pick(view.display), { Font = Theme.bold, LayoutOrder = 0, Parent = scroll })
 	end
-	if #view.readings == 0 then
+	if #view.notes == 0 then
 		Make.text(Locale.get("noReadings"), { TextColor3 = Theme.muted, LayoutOrder = 1, Parent = scroll })
 	end
-	for index, entry in view.readings do
-		local reading = entry.reading
-		local isWrong = entry.status == "wrong"
+	for index, note in view.notes do
+		local reading = note.reading
+		local isWrong = note.status == "wrong"
 		Make.stack({
 			LayoutOrder = index,
 			BackgroundTransparency = 0,
@@ -301,236 +415,299 @@ local function readingsTab(scroll: Instance, view: View)
 			Parent = scroll,
 		}, {
 			Make.corner(6),
-			Make.padding(10, 7),
-			Make.text(Locale.pick(reading.label), { TextSize = Theme.small, Size = UDim2.new(1, -96, 0, 0) }),
-			Make.text(`{Locale.number(reading.value, 1)} {reading.unit}`, {
-				Font = Theme.bold,
-				AnchorPoint = Vector2.new(1, 0),
-				Position = UDim2.fromScale(1, 0),
-				Size = UDim2.fromOffset(92, 20),
-				TextXAlignment = Enum.TextXAlignment.Right,
-				TextColor3 = if isWrong then Theme.bad else Theme.ink,
+			Make.padding(10, 6),
+			Make.list({ Padding = UDim.new(0, 2) }),
+			Make.text(Locale.pick(note.label), {
+				TextSize = 14,
+				TextColor3 = Theme.muted,
+				LayoutOrder = 1,
 			}),
+			Make.text(
+				if reading
+					then `{Locale.number(reading.value, 1)} {reading.unit}`
+					else (if note.text then Locale.pick(note.text) else ""),
+				{
+					TextSize = if reading then Theme.body else Theme.small,
+					Font = if reading then Theme.bold else Theme.regular,
+					TextColor3 = if isWrong then Theme.bad else Theme.ink,
+					LayoutOrder = 2,
+				}
+			),
 		})
 	end
 end
 
-local function worksheetTab(scroll: Instance, view: View, actions: Actions)
-	for index, input in view.start.answers do
-		local status = view.answerStatus[input.field]
-		local label = Locale.pick(input.label) .. (if input.unit then ` ({input.unit})` else "")
-		local note, noteColor = "", Theme.muted
-		if status == "correct" then
-			note, noteColor = Locale.get("statusCorrect"), Theme.good
-		elseif status == "wrong" then
-			note, noteColor = Locale.get("rowIncorrect"), Theme.bad
-		elseif status == "noted" then
-			note, noteColor = Locale.get("saved"), Theme.muted
-		elseif status == "notNumber" then
-			note, noteColor = Locale.get("notNumber"), Theme.bad
-		end
-		local group = Make.stack({ Name = input.field, LayoutOrder = index, Parent = scroll }, {
-			Make.list({ Padding = UDim.new(0, 4) }),
-			Make.text(label, { TextSize = Theme.small, Font = Theme.medium, LayoutOrder = 1 }),
-			if note ~= ""
-				then Make.text(note, { TextSize = Theme.small, TextColor3 = noteColor, LayoutOrder = 50 })
-				else false,
-		})
+local ANSWER_NOTES: { [string]: { key: string, color: Color3 } } = {
+	correct = { key = "statusCorrect", color = Theme.good },
+	wrong = { key = "rowIncorrect", color = Theme.bad },
+	noted = { key = "saved", color = Theme.muted },
+	notNumber = { key = "notNumber", color = Theme.bad },
+}
 
-		if input.kind == "choice" then
-			for optionIndex, option in input.options or {} do
-				local chosen = view.drafts[input.field] == option.id
-				Make.button(Locale.pick(option.text), if chosen then "primary" else nil, function()
-					actions.draft(input.field, option.id)
-					actions.answer(input.field, option.id)
-				end, {
-					Name = option.id,
-					Size = UDim2.new(1, 0, 0, 36),
-					TextSize = Theme.small,
-					LayoutOrder = optionIndex + 1,
-					Parent = group,
-				})
-			end
-			continue
+local function numberInput(input: Types.AnswerInput, view: View, actions: Actions): any
+	local box = Make.new("TextBox", {
+		Name = "Input",
+		BackgroundColor3 = Theme.raised,
+		Size = UDim2.new(1, -92, 1, 0),
+		Font = Theme.regular,
+		TextSize = Theme.body,
+		TextColor3 = Theme.ink,
+		Text = view.drafts[input.field] or "",
+		PlaceholderText = "0",
+		PlaceholderColor3 = Theme.muted,
+		ClearTextOnFocus = false,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, { Make.corner(), Make.stroke(), Make.padding(10, 0) })
+	local function submit()
+		actions.draft(input.field, box.Text)
+		-- Both 21,9 and 21.9 are accepted.
+		local value = tonumber((string.gsub(box.Text, ",", ".")))
+		actions.answer(input.field, value or "")
+	end
+	box:GetPropertyChangedSignal("Text"):Connect(function()
+		actions.draft(input.field, box.Text)
+	end)
+	box.FocusLost:Connect(function(enterPressed)
+		if enterPressed then
+			submit()
 		end
+	end)
+	return Make.new("Frame", {
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 38),
+		LayoutOrder = 2,
+	}, {
+		box,
+		Make.button(Locale.get("save"), nil, submit, {
+			Name = "Save",
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.fromScale(1, 0),
+			Size = UDim2.new(0, 84, 1, 0),
+			TextSize = Theme.small,
+		}),
+	})
+end
 
-		local box = Make.new("TextBox", {
-			Name = "Input",
-			BackgroundColor3 = Theme.raised,
-			Size = UDim2.new(1, -92, 1, 0),
-			Font = Theme.regular,
-			TextSize = Theme.body,
-			TextColor3 = Theme.ink,
-			Text = view.drafts[input.field] or "",
-			PlaceholderText = "0",
-			PlaceholderColor3 = Theme.muted,
-			ClearTextOnFocus = false,
-			TextXAlignment = Enum.TextXAlignment.Left,
-		}, { Make.corner(), Make.stroke(), Make.padding(10, 0) })
-		local function submit()
-			actions.draft(input.field, box.Text)
-			-- Both 21,9 and 21.9 are accepted.
-			local value = tonumber((string.gsub(box.Text, ",", ".")))
-			actions.answer(input.field, value or "")
-		end
-		box:GetPropertyChangedSignal("Text"):Connect(function()
-			actions.draft(input.field, box.Text)
-		end)
-		box.FocusLost:Connect(function(enterPressed)
-			if enterPressed then
-				submit()
-			end
-		end)
-		Make.new("Frame", {
-			BackgroundTransparency = 1,
-			Size = UDim2.new(1, 0, 0, 40),
-			LayoutOrder = 2,
-			Parent = group,
+local function answersPanel(scroll: Instance, view: View, actions: Actions)
+	if #view.start.answers == 0 then
+		Make.text(Locale.get("noAnswers"), { TextColor3 = Theme.muted, Parent = scroll })
+		return
+	end
+	for index, card in view.start.cards do
+		Make.stack({
+			LayoutOrder = index,
+			BackgroundTransparency = 0,
+			BackgroundColor3 = Theme.accentSoft,
+			Parent = scroll,
 		}, {
-			box,
-			Make.button(Locale.get("save"), nil, submit, {
-				Name = "Save",
-				AnchorPoint = Vector2.new(1, 0),
-				Position = UDim2.fromScale(1, 0),
-				Size = UDim2.new(0, 84, 1, 0),
+			Make.corner(6),
+			Make.padding(10, 6),
+			Make.text(Locale.pick(card), { TextSize = 14 }),
+		})
+	end
+	for index, input in view.start.answers do
+		local group = Make.stack({ Name = input.field, LayoutOrder = index + 10, Parent = scroll }, {
+			Make.list({ Padding = UDim.new(0, 4) }),
+			Make.text(Locale.pick(input.label) .. (if input.unit then ` ({input.unit})` else ""), {
 				TextSize = Theme.small,
+				Font = Theme.bold,
+				LayoutOrder = 1,
 			}),
 		})
+		local note = ANSWER_NOTES[view.answerStatus[input.field] or ""]
+		if note then
+			Make.text(Locale.get(note.key), {
+				TextSize = Theme.small,
+				TextColor3 = note.color,
+				LayoutOrder = 50,
+				Parent = group,
+			})
+		end
+		if not input.options then
+			numberInput(input, view, actions).Parent = group
+			continue
+		end
+		for optionIndex, option in input.options do
+			local chosen = view.drafts[input.field] == option.id
+			local button = Make.button(Locale.pick(option.text), if chosen then "primary" else nil, function()
+				actions.draft(input.field, option.id)
+				actions.answer(input.field, option.id)
+			end, {
+				Name = option.id,
+				Size = UDim2.new(1, 0, 0, 34),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				TextSize = Theme.small,
+				LayoutOrder = optionIndex + 1,
+				Parent = group,
+			})
+			Make.padding(10, 6).Parent = button
+		end
+	end
+end
+
+local function jointPanel(scroll: Instance, view: View, actions: Actions)
+	Make.text(Locale.get("joint"), { Font = Theme.bold, LayoutOrder = 0, Parent = scroll })
+	for index, movement in view.start.rom[view.joint or ""] or {} do
+		Make.button(Locale.pick(movement.name), nil, function()
+			actions.moveJoint(movement.id)
+		end, { Name = "move_" .. movement.id, LayoutOrder = index, Parent = scroll })
 	end
 end
 
 local function sidePanel(parent: Instance, view: View, actions: Actions)
+	if not view.panel then
+		return
+	end
 	local panel = Make.panel({
 		Name = "SidePanel",
+		BackgroundTransparency = 0.04,
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -MARGIN, 0, TOP),
-		Size = UDim2.new(0, RIGHT_WIDTH, 1, -TOP - MARGIN),
+		Position = UDim2.new(1, -MARGIN, 0, MARGIN + 92),
+		-- Stops above the jump button on phones.
+		Size = UDim2.new(0, RIGHT_WIDTH, 0.62, 0),
 		Parent = parent,
-	}, { Make.padding(12) })
-
-	local tabs = Make.new("Frame", {
-		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0, 40),
-		Parent = panel,
-	}, { Make.list({ FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6) }) })
-	for index, tab in { "talk", "readings", "worksheet" } do
-		Make.button(Locale.get(tab), if view.tab == tab then "primary" else nil, function()
-			actions.setTab(tab :: Tab)
-		end, {
-			Name = tab,
-			Size = UDim2.new(1 / 3, -4, 1, 0),
-			TextSize = Theme.small,
-			LayoutOrder = index,
-			Parent = tabs,
-		})
-	end
-
-	local scroll = Make.scroll({
-		Name = "TabScroll",
-		Position = UDim2.fromOffset(0, 52),
-		Size = UDim2.new(1, 0, 1, -52),
-	})
-	if view.tab == "talk" then
-		talkTab(scroll, view, actions)
-	elseif view.tab == "readings" then
-		readingsTab(scroll, view)
+	}, { Make.padding(10) })
+	local scroll = Make.scroll({ Name = "PanelScroll", Size = UDim2.fromScale(1, 1) })
+	if view.panel == "talk" then
+		talkPanel(scroll, view, actions)
+	elseif view.panel == "notes" then
+		notesPanel(scroll, view)
+	elseif view.panel == "answers" then
+		answersPanel(scroll, view, actions)
 	else
-		worksheetTab(scroll, view, actions)
+		jointPanel(scroll, view, actions)
 	end
 	scroll.Parent = panel
-	restoreScroll(view, view.tab, scroll, nil)
+	restoreScroll(view, `{view.panel} {view.topic}`, scroll)
 end
 
-local function toolBar(parent: Instance, view: View, actions: Actions)
-	local left = if view.start.steps then LEFT_WIDTH + 2 * MARGIN else MARGIN
-	local area = Make.new("Frame", {
-		Name = "ToolArea",
+-- The tools that can be used now, in the order of their number keys.
+function Hud.tools(view: View): { Types.Tool }
+	local list = {}
+	for _, tool in view.start.tools do
+		if tool.hands or view.held[tool.id] then
+			table.insert(list, tool)
+		end
+	end
+	return list
+end
+
+local function hotbar(parent: Instance, view: View, actions: Actions)
+	local tools = Hud.tools(view)
+	local missing = false
+	for _, tool in view.start.tools do
+		missing = missing or not (tool.hands or view.held[tool.id])
+	end
+	local bar = Make.new("Frame", {
+		Name = "Hotbar",
 		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.new(0, left, 1, -MARGIN),
-		Size = UDim2.new(1, -left - RIGHT_WIDTH - 2 * MARGIN, 0, 0),
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -MARGIN),
+		Size = UDim2.fromOffset(740, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		Parent = parent,
-	}, { Make.list({ HorizontalAlignment = Enum.HorizontalAlignment.Center }) })
-
-	local toast = view.toast
-	if toast then
-		local color = if toast.tone == "good"
-			then Theme.good
-			elseif toast.tone == "warn" then Theme.warn
-			elseif toast.tone == "bad" then Theme.bad
-			else Theme.ink
-		Make.stack({
-			Name = "Toast",
-			BackgroundTransparency = 0,
-			BackgroundColor3 = Theme.surface,
-			LayoutOrder = 1,
-			Parent = area,
-		}, {
-			Make.corner(),
-			Make.stroke(color),
-			Make.padding(14, 9),
-			Make.text(toast.text(), {
-				Font = Theme.medium,
-				TextColor3 = color,
-				TextXAlignment = Enum.TextXAlignment.Center,
-			}),
-		})
-	end
-
-	local views = Make.new("Frame", {
-		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0, 36),
-		LayoutOrder = 2,
-		Parent = area,
 	}, {
 		Make.list({
-			FillDirection = Enum.FillDirection.Horizontal,
 			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			Padding = UDim.new(0, 6),
 		}),
 	})
-	for index, key in { "viewWhole", "viewTorso" } do
-		local closeUp = key == "viewTorso"
-		Make.button(Locale.get(key), if view.closeUp == closeUp then "primary" else nil, function()
-			actions.setCloseUp(closeUp)
-		end, {
-			Name = key,
-			Size = UDim2.fromOffset(130, 36),
-			TextSize = Theme.small,
-			LayoutOrder = index,
-			Parent = views,
+	if missing then
+		Make.text(
+			Locale.get("findTools"),
+			single({
+				Name = "FindTools",
+				BackgroundTransparency = 0.1,
+				BackgroundColor3 = Theme.surface,
+				TextSize = Theme.small,
+				TextColor3 = Theme.warn,
+				Font = Theme.medium,
+				Size = UDim2.fromOffset(270, 26),
+				TextXAlignment = Enum.TextXAlignment.Center,
+				TextYAlignment = Enum.TextYAlignment.Center,
+				LayoutOrder = 0,
+				Parent = bar,
+			})
+		)
+	end
+	local row: any = nil
+	local count = 0
+	local function add(text: string, name: string, style: string?, act: () -> ())
+		if count % 6 == 0 then
+			row = Make.new("Frame", {
+				BackgroundTransparency = 1,
+				Size = UDim2.new(1, 0, 0, 46),
+				LayoutOrder = count + 1,
+				Parent = bar,
+			}, {
+				Make.list({
+					FillDirection = Enum.FillDirection.Horizontal,
+					HorizontalAlignment = Enum.HorizontalAlignment.Center,
+					Padding = UDim.new(0, 6),
+				}),
+			})
+		end
+		count += 1
+		Make.button(text, style, act, {
+			Name = name,
+			Size = UDim2.fromOffset(116, 46),
+			TextSize = 14,
+			LayoutOrder = count,
+			Parent = row,
 		})
 	end
-
-	local tools = Make.panel({
-		Name = "Tools",
-		Size = UDim2.new(1, 0, 0, 64),
-		LayoutOrder = 3,
-		Parent = area,
-	}, {
-		Make.padding(8),
-		Make.list({ FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6) }),
-	})
-	local count = #view.start.tools
-	for index, tool in view.start.tools do
-		Make.button(Locale.pick(tool.name), if view.tool == tool.id then "primary" else nil, function()
-			actions.pickTool(tool)
-		end, {
-			Name = tool.id,
-			Size = UDim2.new(1 / count, -6 * (count - 1) / count, 1, 0),
-			TextSize = Theme.small,
-			LayoutOrder = index,
-			Parent = tools,
-		})
+	for index, tool in tools do
+		local key = if index <= 9 then `{index} ` else ""
+		add(
+			key .. Locale.pick(tool.name),
+			tool.id,
+			if view.tool == tool.id then "primary" else nil,
+			function()
+				actions.pickTool(tool)
+			end
+		)
+	end
+	for _, item in view.worn do
+		local name = view.start.items[item]
+		add(Locale.get("takeOff", if name then Locale.pick(name) else item), "Off_" .. item, nil, function()
+			actions.takeOff(item)
+		end)
 	end
 end
 
--- Returns the timer label, which the caller updates every second.
+local TONES: { [string]: Color3 } =
+	{ good = Theme.good, warn = Theme.warn, bad = Theme.bad, info = Theme.ink }
+
+function Hud.toast(parent: Instance, text: string, tone: string)
+	Make.panel({
+		Name = "Toast",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, MARGIN + 50),
+		Size = UDim2.fromOffset(470, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 0.04,
+		Parent = parent,
+	}, {
+		Make.padding(14, 8),
+		Make.text(text, {
+			TextSize = Theme.small,
+			Font = Theme.medium,
+			TextColor3 = TONES[tone] or Theme.ink,
+			TextXAlignment = Enum.TextXAlignment.Center,
+		}),
+	})
+end
+
+-- Returns the timer label, which Main updates every moment.
 function Hud.render(parent: Instance, view: View, actions: Actions): any
-	local timer = topBar(parent, view, actions)
-	checklistPanel(parent, view)
+	local timer = topBar(parent, view)
+	checklistPanel(parent, view, actions)
+	menuColumn(parent, view, actions)
 	sidePanel(parent, view, actions)
-	toolBar(parent, view, actions)
+	hotbar(parent, view, actions)
+	if view.toast then
+		Hud.toast(parent, view.toast.text(), view.toast.tone)
+	end
 	return timer
 end
 

@@ -1,8 +1,12 @@
 --!strict
 -- Checks edited content and explains each mistake with the file and step it is in.
 
-local ActionCheck = require(script.Parent.ActionCheck)
-local Types = require(script.Parent.Parent.Types)
+local Shared = script.Parent.Parent
+local ActionCheck = require(Shared.Logic.ActionCheck)
+local ContentIndex = require(Shared.Logic.ContentIndex)
+local Places = require(Shared.Content.Places) :: any
+local Points = require(Shared.Body.Points) :: any
+local Types = require(Shared.Types)
 
 local ContentValidator = {}
 
@@ -18,79 +22,48 @@ local function isCount(value: any): boolean
 	return type(value) == "number" and value >= 1 and value % 1 == 0
 end
 
--- `fields` lists the worksheet fields this station supports.
-function ContentValidator.checklist(
-	station: string,
-	checklist: any,
-	fields: { [string]: Types.AnswerField }
-): { string }
-	local problems: { string } = {}
-	local file = `Checklists/{station}`
+local function entries(value: any): { any }
+	return if type(value) == "table" then value else { value }
+end
+
+-- Every concrete action that a step asks for.
+function ContentValidator.expand(action: any): { any }
+	local actions = { table.clone(action) }
+	for key, value in action do
+		if type(value) == "table" then
+			actions = {}
+			for _, entry in value do
+				local copy = table.clone(action)
+				copy[key] = entry
+				table.insert(actions, copy)
+			end
+		end
+	end
+	for _, item in actions do
+		if item.type == "UseTool" and item.tool == nil then
+			item.tool = "HandRub"
+		elseif item.type == "Answer" then
+			item.value = 0
+		end
+	end
+	return actions
+end
+
+local function checkSteps(file: string, checklist: Types.Checklist): { string }
+	local problems = {}
 	local function report(where: string, message: string)
 		table.insert(problems, `{file}, {where}: {message}`)
 	end
 
-	if type(checklist) ~= "table" then
-		return { `{file}: the file must return a table` }
-	end
-	for _, key in { "tools", "dialogue", "steps" } do
-		if type(checklist[key]) ~= "table" then
-			return { `{file}: "{key}" is missing` }
-		end
-	end
-	if checklist.station ~= station then
-		report("top", `station must be "{station}"`)
-	end
-	if not isText(checklist.title) then
-		report("top", "title needs ID and EN text")
-	end
-	if checklist.timeLimit ~= nil and not isCount(checklist.timeLimit) then
-		report("top", "timeLimit must be a whole number of seconds, or nil")
-	end
-
-	local function checkIds(kind: string, list: { any })
-		local seen: { [string]: boolean } = {}
-		for index, entry in list do
-			if type(entry) ~= "table" or type(entry.id) ~= "string" then
-				report(`{kind} {index}`, "id is missing")
-			elseif seen[entry.id] then
-				report(`{kind} "{entry.id}"`, "this id is used twice")
-			else
-				seen[entry.id] = true
-			end
-		end
-	end
-	checkIds("tool", checklist.tools)
-	checkIds("dialogue line", checklist.dialogue)
-	checkIds("step", checklist.steps)
-	if #problems > 0 then
-		return problems
-	end
-
-	for _, tool in checklist.tools do
-		local where = `tool "{tool.id}"`
-		if not isText(tool.name) then
-			report(where, "name needs ID and EN text")
-		end
-		if tool.action ~= "UseTool" and tool.action ~= "Examine" then
-			report(where, 'action must be "UseTool" or "Examine"')
-		end
-		if type(tool.targets) ~= "table" or #tool.targets == 0 then
-			report(where, "targets needs at least one entry")
+	local byId: { [string]: any } = {}
+	for index, step in checklist.steps do
+		if type(step.id) ~= "string" then
+			report(`step {index} of "{step.section}"`, "id is missing")
 			return problems
 		end
-	end
-	for _, line in checklist.dialogue do
-		if not isText(line.text) then
-			report(`dialogue line "{line.id}"`, "text needs ID and EN text")
+		if byId[step.id] then
+			report(`step "{step.id}"`, "this id is used twice")
 		end
-		if line.reply ~= nil and not isText(line.reply) then
-			report(`dialogue line "{line.id}"`, "reply needs ID and EN text")
-		end
-	end
-
-	local byId: { [string]: any } = {}
-	for _, step in checklist.steps do
 		byId[step.id] = step
 	end
 
@@ -100,7 +73,8 @@ function ContentValidator.checklist(
 			report(where, "text needs ID and EN text")
 		end
 		for _, key in { "hint", "feedback" } do
-			if step[key] ~= nil and not isText(step[key]) then
+			local value = (step :: any)[key]
+			if value ~= nil and not isText(value) then
 				report(where, `{key} needs ID and EN text`)
 			end
 		end
@@ -110,36 +84,31 @@ function ContentValidator.checklist(
 		if step.times ~= nil and not isCount(step.times) then
 			report(where, "times must be a whole number, 1 or more")
 		end
-		if step.after ~= nil and type(step.after) ~= "table" then
-			report(where, 'after must be a list, such as { "consent" }')
-		else
-			for _, id in step.after or {} do
-				if not byId[id] then
-					report(where, `after names "{id}", which is not a step`)
-				end
+		for _, id in step.after do
+			if not byId[id] then
+				report(where, `after names "{id}", which is not a step`)
 			end
 		end
 
-		local action = step.action
-		if type(action) ~= "table" or not ActionCheck.types[action.type] then
+		if type(step.action) ~= "table" or not ActionCheck.types[step.action.type] then
 			report(where, "action needs a valid type")
 			continue
 		end
-		if action.type == "Answer" then
-			if not fields[action.field] then
-				report(where, `answer field "{action.field}" is not supported by this station`)
-			end
-			continue
-		end
-		local complete = true
-		for _, field in ActionCheck.types[action.type] do
-			if type(action[field]) ~= "string" then
-				report(where, `action needs "{field}"`)
-				complete = false
+		if step.action.type == "UseTool" then
+			for _, target in entries(step.action.target) do
+				if not Places[target] then
+					report(where, `target "{target}" has no name in Places.luau`)
+				elseif table.find(checklist.places, target) and not Points.body[target] then
+					report(where, `target "{target}" has no position in Body/Points.luau`)
+				end
 			end
 		end
-		if complete and not ActionCheck.isOffered(checklist, action) then
-			report(where, "its action is impossible: check the tool, target or dialogue id")
+		for _, action in ContentValidator.expand(step.action) do
+			local cleaned = ActionCheck.clean(action)
+			if not cleaned or not ActionCheck.isOffered(checklist, cleaned) then
+				report(where, "its action is impossible: check the tool, target, line or field")
+				break
+			end
 		end
 	end
 
@@ -154,10 +123,8 @@ function ContentValidator.checklist(
 			return
 		end
 		marks[id] = "open"
-		if type(byId[id].after) == "table" then
-			for _, nextId in byId[id].after do
-				visit(nextId)
-			end
+		for _, nextId in byId[id].after do
+			visit(nextId)
 		end
 		marks[id] = "done"
 	end
@@ -167,39 +134,122 @@ function ContentValidator.checklist(
 	return problems
 end
 
--- `dataKeys` lists the numbers every case of this station needs in `data`.
-function ContentValidator.cases(station: string, cases: any, dataKeys: { string }): { string }
-	local problems: { string } = {}
-	local file = `Cases/{station}`
-	if type(cases) ~= "table" or #cases == 0 then
-		return { `{file}: the file must return a list with at least one case` }
+-- All problems of one station: the checklist by itself, then with each case.
+function ContentValidator.station(station: string): { string }
+	local file = `Checklists/{station}`
+	local raw = ContentIndex.checklist(station)
+	if type(raw) ~= "table" or type(raw.sections) ~= "table" then
+		return { `{file}: "sections" is missing` }
 	end
-	local seen: { [string]: boolean } = {}
+	if raw.station ~= station then
+		return { `{file}: station must be "{station}"` }
+	end
+	if not isText(raw.title) then
+		return { `{file}: title needs ID and EN text` }
+	end
+
+	local ok, whole = pcall(ContentIndex.resolve, station, nil)
+	if not ok then
+		return { `{file}: {whole}` }
+	end
+	local problems = {}
+	local known: { [string]: boolean } = {}
+	for _, step in whole.steps do
+		if type(step.id) == "string" then
+			known[step.id] = true
+		end
+	end
+	for _, step in whole.steps do
+		for _, id in step.after do
+			if not known[id] then
+				table.insert(problems, `{file}, step "{step.id}": after names "{id}", which is not a step`)
+			end
+		end
+	end
+	for _, line in whole.dialogue do
+		if not isText(line.text) then
+			table.insert(problems, `{file}, dialogue line "{line.id}": text needs ID and EN text`)
+		end
+	end
+	for name, field in whole.fields do
+		for _, option in field.options or {} do
+			if type(option.id) ~= "string" or not isText(option.text) then
+				table.insert(problems, `{file}, field "{name}": each option needs an id, and ID and EN text`)
+			end
+		end
+	end
+	if #problems > 0 then
+		return problems
+	end
+
+	local caseFile = `Cases/{station}`
+	local cases = ContentIndex.cases(station)
+	if #cases == 0 then
+		return { `{caseFile}: the file must return a list with at least one case` }
+	end
+	local seenCases: { [string]: boolean } = {}
 	for index, case in cases do
-		local where = `{file}, case {index}`
-		if type(case) ~= "table" or type(case.id) ~= "string" then
-			table.insert(problems, `{where}: id is missing`)
+		local where = `{caseFile}, case {index}`
+		if type(case.id) ~= "string" or seenCases[case.id] then
+			table.insert(problems, `{where}: id is missing or used twice`)
 			continue
 		end
-		if seen[case.id] then
-			table.insert(problems, `{where}: the id "{case.id}" is used twice`)
-		end
-		seen[case.id] = true
-		local patient = case.patient
+		seenCases[case.id] = true
+		where = `{caseFile}, case "{case.id}"`
+		local patient = case.patient :: any
 		if
 			type(patient) ~= "table"
 			or type(patient.name) ~= "string"
-			or type(patient.age) ~= "number"
-			or (patient.sex ~= "M" and patient.sex ~= "F")
+			or not (patient.sex == "M" or patient.sex == "F")
 		then
-			table.insert(problems, `{where}: patient needs a name, an age and sex "M" or "F"`)
+			table.insert(problems, `{where}: patient needs a name and sex "M" or "F"`)
+			continue
 		end
-		if not isText(case.intro) then
-			table.insert(problems, `{where}: intro needs ID and EN text`)
+		if not isText(case.intro) or type(case.data) ~= "table" then
+			table.insert(problems, `{where}: it needs an intro in ID and EN, and data`)
+			continue
 		end
-		for _, key in dataKeys do
-			if type(case.data) ~= "table" or type(case.data[key]) ~= "number" or case.data[key] <= 0 then
-				table.insert(problems, `{where}: data.{key} must be a number above 0`)
+
+		local resolved = ContentIndex.resolve(station, case)
+		for _, problem in checkSteps(`{file} with case "{case.id}"`, resolved) do
+			table.insert(problems, problem)
+		end
+		local lines: { [string]: boolean } = {}
+		for _, line in resolved.dialogue do
+			lines[line.id] = true
+			if line.topic == "illness" and not isText(line.reply) then
+				table.insert(problems, `{where}: replies has no answer for "{line.id}"`)
+			end
+		end
+		for id, reply in case.data.replies or {} do
+			if not lines[id] or not isText(reply) then
+				table.insert(problems, `{where}: reply "{id}" does not match a line, or lacks ID or EN text`)
+			end
+		end
+		for key, finding in case.data.findings or {} do
+			local target = string.match(key, ":(%w+)$")
+			if not target or not Places[target] or not isText(finding) then
+				table.insert(problems, `{where}: finding "{key}" needs a known place, and ID and EN text`)
+			end
+		end
+		for name, answer in case.data.answers or {} do
+			local field = resolved.fields[name]
+			local valid = field ~= nil and field.options == nil
+			for _, option in if field then field.options or {} else {} do
+				valid = valid or option.id == answer
+			end
+			if not valid then
+				table.insert(problems, `{where}: answer "{name}" is not one of the options of that field`)
+			end
+		end
+		for key in case.data.moves or {} do
+			local joint, movement = string.match(key, "^(%w+):(%w+)$")
+			local found = false
+			for _, item in if joint then resolved.rom[joint] or {} else {} do
+				found = found or item.id == movement
+			end
+			if not found then
+				table.insert(problems, `{where}: move "{key}" is not a movement of this station`)
 			end
 		end
 	end

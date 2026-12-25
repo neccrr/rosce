@@ -1,4 +1,5 @@
 -- Runs every test: lune run tests/run
+-- Or only some files: lune run tests/run scoring game
 
 local process = require("@lune/process")
 
@@ -22,7 +23,8 @@ local function equal(actual, expected, label)
 	end
 end
 
-for _, file in { "scoring", "anthropometry", "content", "game" } do
+local files = { "scoring", "anthropometry", "content", "stations", "game" }
+for _, file in if #process.args > 0 then process.args else files do
 	test(`{file} tests can start`, function()
 		require(`./{file}`)(test, equal)
 	end)

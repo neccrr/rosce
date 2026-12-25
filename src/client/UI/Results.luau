@@ -153,11 +153,11 @@ local function scoreRow(row: Types.ScoreRow, order: number): any
 				and row.expected
 				and not isPlain
 			then Make.text(
-				Locale.get("yourAnswer", row.given, row.expected),
+				Locale.get("yourAnswer", Locale.pick(row.given), Locale.pick(row.expected)),
 				{ TextSize = Theme.small, LayoutOrder = 3 }
 			)
 			else false,
-		if row.feedback
+		if row.feedback and not isPlain
 			then Make.text(Locale.pick(row.feedback), {
 				TextSize = Theme.small,
 				TextColor3 = Theme.muted,

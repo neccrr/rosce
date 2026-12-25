@@ -11,12 +11,14 @@ Remotes.names = {
 	-- client -> server
 	"ClientReady", -- ()
 	"StartSession", -- (mode, stationId?)
+	"BeginStation", -- (), sent from inside the room
 	"PerformAction", -- (action)
 	"FinishStation", -- ()
 	"NextStation", -- ()
 	"LeaveSession", -- ()
 	-- server -> client
 	"LobbyState", -- (LobbyState)
+	"GoToRoom", -- (mode, stationId, position, total)
 	"StationStarted", -- (StationStart)
 	"ActionResult", -- (ActionResult)
 	"StationEnded", -- (ScoreCard, hasNext)

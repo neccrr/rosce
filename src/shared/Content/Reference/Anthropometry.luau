@@ -1,50 +1,51 @@
--- PLACEHOLDER CONTENT: check these against your faculty's tables.
+-- Tables from the skills lab notes, except the growth values, which are the WHO
+-- Child Growth Standards (WHO `anthro` reference data).
 return {
 	-- Asia-Pacific BMI classes (kg/m2), lowest first. `below` is the first value
 	-- that no longer belongs to the class; the last class has none.
 	bmiClasses = {
-		{ id = "underweight", below = 18.5, text = { ID = "Berat badan kurang", EN = "Underweight" } },
+		{ id = "underweight", below = 18.5, text = { ID = "Underweight", EN = "Underweight" } },
 		{ id = "normal", below = 23, text = { ID = "Normal", EN = "Normal" } },
-		{ id = "overweight", below = 25, text = { ID = "Berat badan lebih", EN = "Overweight" } },
-		{ id = "obese1", below = 30, text = { ID = "Obesitas I", EN = "Obese I" } },
-		{ id = "obese2", text = { ID = "Obesitas II", EN = "Obese II" } },
+		{ id = "at_risk", below = 25, text = { ID = "Overweight: at risk", EN = "Overweight: at risk" } },
+		{ id = "obese1", below = 30, text = { ID = "Obesitas kelas I", EN = "Obese class I" } },
+		{ id = "obese2", text = { ID = "Obesitas kelas II", EN = "Obese class II" } },
 	},
 
-	-- Waist-to-hip ratio at or above which the risk is raised.
-	whrCutoff = { M = 0.90, F = 0.85 },
+	-- Bray (1990): waist-to-hip ratio at or above which there is a risk.
+	whrCutoff = { M = 0.95, F = 0.80 },
 	whrRisks = {
-		{ id = "normal", text = { ID = "Tidak meningkat", EN = "Not raised" } },
-		{ id = "raised", text = { ID = "Meningkat", EN = "Raised" } },
+		{ id = "normal", text = { ID = "Aman", EN = "Safe" } },
+		{ id = "raised", text = { ID = "Berisiko", EN = "At risk" } },
 	},
 
-	-- What the player feels when palpating each point.
-	palpation = {
-		LowestRib = {
-			ID = "Teraba tepi tulang yang keras: batas bawah iga terakhir.",
-			EN = "You feel a firm bony edge: the lower border of the last rib.",
-		},
-		IliacCrest = {
-			ID = "Teraba puncak tulang panggul: krista iliaka.",
-			EN = "You feel the top of the hip bone: the iliac crest.",
-		},
-		Navel = { ID = "Teraba dinding perut yang lunak.", EN = "You feel the soft abdominal wall." },
+	-- Upper arm of women of childbearing age (cm).
+	armCutoff = 23.5,
+	armRisks = {
+		{ id = "normal", text = { ID = "Normal", EN = "Normal" } },
+		{ id = "raised", text = { ID = "Berisiko KEK", EN = "Risk of energy deficiency" } },
 	},
 
-	-- What each reading is called in the player's notes.
+	-- Height for age, 0–60 months. `below` and `upTo` are z-scores.
+	heightForAge = {
+		{ id = "severe", below = -3, text = { ID = "Sangat pendek", EN = "Severely stunted" } },
+		{ id = "stunted", below = -2, text = { ID = "Pendek", EN = "Stunted" } },
+		{ id = "normal", upTo = 3, text = { ID = "Normal", EN = "Normal" } },
+		{ id = "tall", text = { ID = "Tinggi", EN = "Tall" } },
+	},
+	-- BMI for age, 0–60 months.
+	bmiForAge = {
+		{ id = "severe", below = -3, text = { ID = "Gizi buruk", EN = "Severely wasted" } },
+		{ id = "wasted", below = -2, text = { ID = "Gizi kurang", EN = "Wasted" } },
+		{ id = "normal", upTo = 1, text = { ID = "Gizi normal", EN = "Normal" } },
+		{ id = "risk", upTo = 2, text = { ID = "Berisiko gizi lebih", EN = "Risk of overweight" } },
+		{ id = "over", upTo = 3, text = { ID = "Gizi lebih", EN = "Overweight" } },
+		{ id = "obese", text = { ID = "Obesitas", EN = "Obese" } },
+	},
+
 	readingLabels = {
-		ScalePlatform = { ID = "Berat", EN = "Weight" },
+		ScaleDisplay = { ID = "Berat", EN = "Weight" },
+		BabyScaleDisplay = { ID = "Berat bayi", EN = "Baby weight" },
 		HeadBar = { ID = "Tinggi", EN = "Height" },
-		LowestRib = { ID = "Perut, setinggi iga terakhir", EN = "Abdomen, at the last rib" },
-		WaistMidpoint = {
-			ID = "Perut, antara iga dan tulang panggul",
-			EN = "Abdomen, between rib and hip bone",
-		},
-		Navel = { ID = "Perut, setinggi pusar", EN = "Abdomen, at the navel" },
-		IliacCrest = { ID = "Perut, setinggi krista iliaka", EN = "Abdomen, at the iliac crest" },
-		HipWidest = { ID = "Panggul, bagian terlebar", EN = "Hips, widest part" },
-		UpperThigh = { ID = "Paha atas", EN = "Upper thigh" },
-		ArmNearShoulder = { ID = "Lengan atas, dekat bahu", EN = "Upper arm, near the shoulder" },
-		ArmMidpoint = { ID = "Lengan atas, titik tengah", EN = "Upper arm, midpoint" },
-		ArmNearElbow = { ID = "Lengan atas, dekat siku", EN = "Upper arm, near the elbow" },
+		FootBoard = { ID = "Panjang badan", EN = "Length" },
 	},
 }

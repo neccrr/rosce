@@ -14,6 +14,7 @@ export type StepState = {
 	late: boolean, -- another step that needed this one was done first
 	pending: boolean, -- see Scoring.apply
 	answer: (string | number)?,
+	hits: { [string]: boolean }, -- entries done, for a step with a list
 }
 
 export type Run = {
@@ -24,22 +25,33 @@ export type Run = {
 }
 
 -- `given` replaces the raw answer on the score card, for example with a class name.
-export type Verdict = { correct: boolean, expected: string?, given: string? }
+export type Verdict = { correct: boolean, expected: Types.Text?, given: Types.Text? }
 
-local MATCH_FIELDS =
-	{ "type", "tool", "target", "technique", "choice", "item", "joint", "movement", "style", "field" }
+local MATCH_FIELDS = { "type", "tool", "target", "choice", "item", "joint", "movement", "style", "field" }
 
 local Scoring = {}
 
-local function timesNeeded(step: Step): number
-	return step.times or 1
+-- The field of a step's action that lists several entries, if there is one.
+local function listField(step: Step): string?
+	for _, field in MATCH_FIELDS do
+		if type((step.action :: any)[field]) == "table" then
+			return field
+		end
+	end
+	return nil
 end
+
+function Scoring.timesNeeded(step: Step): number
+	local field = listField(step)
+	return if field then #(step.action :: any)[field] else step.times or 1
+end
+local timesNeeded = Scoring.timesNeeded
 
 function Scoring.newRun(steps: { Step }): Run
 	local run: Run = { steps = steps, byId = {}, states = {}, wrongActions = 0 }
 	for _, step in steps do
 		run.byId[step.id] = step
-		run.states[step.id] = { count = 0, outOfOrder = false, late = false, pending = false }
+		run.states[step.id] = { count = 0, outOfOrder = false, late = false, pending = false, hits = {} }
 	end
 	return run
 end
@@ -47,7 +59,12 @@ end
 function Scoring.matches(step: Step, action: Action): boolean
 	for _, field in MATCH_FIELDS do
 		local wanted = (step.action :: any)[field]
-		if wanted ~= nil and wanted ~= (action :: any)[field] then
+		local given = (action :: any)[field]
+		if type(wanted) == "table" then
+			if not table.find(wanted, given) then
+				return false
+			end
+		elseif wanted ~= nil and wanted ~= given then
 			return false
 		end
 	end
@@ -64,7 +81,7 @@ end
 
 local function unmetPrerequisites(run: Run, step: Step): { string }
 	local unmet = {}
-	for _, id in step.after or {} do
+	for _, id in step.after do
 		if not Scoring.isComplete(run, id) then
 			table.insert(unmet, id)
 		end
@@ -75,7 +92,7 @@ end
 -- A pending step stops being pending once work it should have followed continues.
 local function clearPendingAfter(run: Run, stepId: string)
 	for _, step in run.steps do
-		if table.find(step.after or {}, stepId) then
+		if table.find(step.after, stepId) then
 			run.states[step.id].pending = false
 		end
 	end
@@ -88,7 +105,9 @@ function Scoring.apply(run: Run, action: Action): ("correct" | "outOfOrder" | "r
 	local finished: Step? = nil
 	for _, step in run.steps do
 		if step.action.type ~= "Answer" and Scoring.matches(step, action) then
-			if Scoring.isComplete(run, step.id) then
+			local field = listField(step)
+			local alreadyHit = field ~= nil and run.states[step.id].hits[(action :: any)[field]]
+			if Scoring.isComplete(run, step.id) or alreadyHit then
 				finished = finished or step
 			elseif #unmetPrerequisites(run, step) == 0 then
 				ready = ready or step
@@ -116,6 +135,16 @@ function Scoring.apply(run: Run, action: Action): ("correct" | "outOfOrder" | "r
 
 	local state = run.states[step.id]
 	state.count += 1
+	local field = listField(step)
+	if field then
+		local entry = (action :: any)[field]
+		state.hits[entry] = true
+		if step.inOrder and (step.action :: any)[field][state.count] ~= entry then
+			state.outOfOrder = true
+			clearPendingAfter(run, step.id)
+			return "outOfOrder", step
+		end
+	end
 	clearPendingAfter(run, step.id)
 	if ready then
 		return "correct", step
@@ -169,8 +198,8 @@ function Scoring.finish(
 		local count = state.count
 		local status: Types.RowStatus
 		local share = 0
-		local given: string? = nil
-		local expected: string? = nil
+		local given: Types.Text? = nil
+		local expected: Types.Text? = nil
 
 		if step.action.type == "Answer" then
 			if state.answer == nil then
@@ -179,7 +208,8 @@ function Scoring.finish(
 				local verdict = judge(step.action.field :: string, state.answer)
 				status = if verdict.correct then "done" else "incorrect"
 				share = if verdict.correct then 1 else 0
-				given = verdict.given or tostring(state.answer)
+				local raw = tostring(state.answer)
+				given = verdict.given or { ID = (string.gsub(raw, "%.", ",")), EN = raw }
 				expected = verdict.expected
 			end
 		else
@@ -199,7 +229,7 @@ function Scoring.finish(
 			end
 		end
 
-		local isCritical = step.critical == true
+		local isCritical = step.critical
 		local isFlagged = isCritical and (status ~= "done" or state.late)
 		local stepEarned = step.points * share
 		earned += stepEarned
@@ -222,6 +252,7 @@ function Scoring.finish(
 			flagged = isFlagged,
 			count = count,
 			times = times,
+			action = step.action,
 			feedback = if status ~= "done" or isFlagged then step.feedback else nil,
 			given = given,
 			expected = expected,
