@@ -1,0 +1,301 @@
+-- Runs the game's real scripts outside Roblox Studio. Lune supplies genuine Roblox
+-- instances and property checks; this file adds events, remotes, players and a clock.
+
+local fs = require("@lune/fs")
+local luau = require("@lune/luau")
+local roblox = require("@lune/roblox")
+local task = require("@lune/task")
+
+local Instance = roblox.Instance
+
+local harness = {}
+
+harness.roblox = roblox
+harness.warnings = {}
+
+-- Clock ----------------------------------------------------------------------
+local offset = 0
+local function clock()
+	return os.clock() + offset
+end
+function harness.advance(seconds)
+	offset += seconds
+end
+
+-- Events ---------------------------------------------------------------------
+local signals = {}
+
+local function newSignal()
+	local signal = { handlers = {} }
+	function signal:Connect(callback)
+		local connection = {}
+		function connection:Disconnect()
+			signal.handlers[connection] = nil
+		end
+		signal.handlers[connection] = callback
+		return connection
+	end
+	function signal:Wait()
+		task.wait()
+	end
+	function signal:Fire(...)
+		for _, callback in table.clone(signal.handlers) do
+			task.spawn(callback, ...)
+		end
+	end
+	return signal
+end
+
+function harness.signal(instance, name)
+	signals[instance] = signals[instance] or {}
+	signals[instance][name] = signals[instance][name] or newSignal()
+	return signals[instance][name]
+end
+
+for className, names in
+	{
+		RemoteEvent = { "OnServerEvent", "OnClientEvent" },
+		ClickDetector = { "MouseClick", "MouseHoverEnter", "MouseHoverLeave" },
+		GuiButton = { "Activated" },
+		TextBox = { "FocusLost" },
+		Players = { "PlayerAdded", "PlayerRemoving" },
+		Player = { "CharacterAdded" },
+		Instance = { "DescendantAdded" },
+		RunService = { "RenderStepped" },
+	}
+do
+	for _, name in names do
+		roblox.implementProperty(className, name, function(instance)
+			return harness.signal(instance, name)
+		end)
+	end
+end
+
+-- Copies a value the way a RemoteEvent does, and refuses what cannot be sent.
+local function transmit(value, path)
+	if type(value) == "function" or type(value) == "thread" then
+		error(`{path}: a {type(value)} cannot be sent through a RemoteEvent`)
+	elseif type(value) ~= "table" then
+		return value
+	end
+	local copy = {}
+	local hasArray, hasNamed = false, false
+	for key, item in value do
+		if type(key) == "number" then
+			hasArray = true
+		else
+			hasNamed = true
+		end
+		copy[key] = transmit(item, `{path}.{key}`)
+	end
+	assert(not (hasArray and hasNamed), `{path}: a table mixing a list and named keys loses data`)
+	return copy
+end
+
+local game = Instance.new("DataModel")
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+
+harness.game = game
+harness.Workspace = Workspace
+
+local function method(className, name, callback)
+	roblox.implementMethod(className, name, callback)
+end
+
+method("Instance", "WaitForChild", function(instance, name)
+	for _ = 1, 100 do
+		local child = instance:FindFirstChild(name)
+		if child then
+			return child
+		end
+		task.wait()
+	end
+	error(`{instance.Name} never got a child called "{name}"`)
+end)
+method("Instance", "GetPropertyChangedSignal", function(instance, name)
+	return harness.signal(instance, `Changed:{name}`)
+end)
+method("PVInstance", "PivotTo", function(instance, cframe)
+	harness.pivots[instance] = cframe
+end)
+harness.pivots = {}
+
+method("RemoteEvent", "FireServer", function(remote, ...)
+	local arguments = transmit(table.pack(...).n > 0 and { ... } or {}, remote.Name)
+	harness.signal(remote, "OnServerEvent"):Fire(harness.player, table.unpack(arguments))
+end)
+harness.received = {}
+method("RemoteEvent", "FireClient", function(remote, player, ...)
+	local arguments = transmit({ ... }, remote.Name)
+	harness.received[remote.Name] = arguments
+	harness.signal(remote, "OnClientEvent"):Fire(table.unpack(arguments))
+end)
+
+method("Workspace", "GetServerTimeNow", clock)
+method("Players", "GetPlayers", function()
+	return if harness.player then { harness.player } else {}
+end)
+method("DataModel", "BindToClose", function(_, callback)
+	harness.onClose = callback
+end)
+harness.bound = {}
+method("RunService", "BindToRenderStep", function(_, name, _, callback)
+	harness.bound[name] = callback
+end)
+method("RunService", "UnbindFromRenderStep", function(_, name)
+	harness.bound[name] = nil
+end)
+method("StarterGui", "SetCoreGuiEnabled", function() end)
+method("PhysicsService", "RegisterCollisionGroup", function() end)
+method("PhysicsService", "CollisionGroupSetCollidable", function() end)
+-- Nothing is laid out here, so interface elements get a fixed size.
+local InstanceLibrary = {
+	new = function(className)
+		local instance = Instance.new(className)
+		if instance:IsA("GuiBase2d") then
+			instance.AbsoluteSize = roblox.Vector2.new(1280, 720)
+			instance.AbsolutePosition = roblox.Vector2.zero
+		end
+		return instance
+	end,
+}
+
+-- DataStore ------------------------------------------------------------------
+harness.stored = {}
+harness.storeFailures = 0 -- how many upcoming calls fail
+local function maybeFail()
+	if harness.storeFailures > 0 then
+		harness.storeFailures -= 1
+		error("the DataStore is not answering")
+	end
+end
+method("DataStoreService", "GetDataStore", function()
+	local store = {}
+	function store:GetAsync(key)
+		maybeFail()
+		return harness.stored[key]
+	end
+	function store:UpdateAsync(key, transform)
+		maybeFail()
+		harness.stored[key] = transmit(transform(harness.stored[key]), "stored")
+	end
+	return store
+end)
+
+-- Scripts --------------------------------------------------------------------
+local sources = {}
+local function mount(path, parent, name)
+	local folder = Instance.new("Folder")
+	folder.Name = name
+	for _, entry in fs.readDir(path) do
+		local full = `{path}/{entry}`
+		if fs.isDir(full) then
+			mount(full, folder, entry)
+			continue
+		end
+		local className = "ModuleScript"
+		local base = string.gsub(entry, "%.luau$", "")
+		if string.find(base, "%.server$") then
+			className, base = "Script", string.gsub(base, "%.server$", "")
+		elseif string.find(base, "%.client$") then
+			className, base = "LocalScript", string.gsub(base, "%.client$", "")
+		end
+		local script = Instance.new(className)
+		script.Name = base
+		script.Parent = folder
+		sources[script] = { text = fs.readFile(full), path = full }
+	end
+	folder.Parent = parent
+	return folder
+end
+
+harness.Shared = mount("src/shared", game:GetService("ReplicatedStorage"), "Shared")
+harness.Server = mount("src/server", game:GetService("ServerScriptService"), "Server")
+harness.Client = mount("src/client", game:GetService("StarterPlayer"), "Client")
+
+local RandomLibrary = {
+	new = function()
+		local generator = {}
+		function generator:NextNumber(min, max)
+			return min + math.random() * (max - min)
+		end
+		function generator:NextInteger(min, max)
+			return math.random(min, max)
+		end
+		return generator
+	end,
+}
+
+-- The server and each client keep their own copy of every module, as in Roblox.
+function harness.context()
+	local cache = {}
+	local run
+	local function requireModule(module)
+		local entry = cache[module]
+		if not entry then
+			entry = { loading = true }
+			cache[module] = entry
+			entry.value = run(module)
+			entry.loading = false
+		end
+		assert(not entry.loading, `{sources[module].path} requires itself in a circle`)
+		return entry.value
+	end
+	function run(script)
+		local source = sources[script]
+		assert(source, `{script.Name} is not a script`)
+		local environment = {}
+		for name, value in roblox do
+			environment[name] = value
+		end
+		environment.game = game
+		environment.workspace = Workspace
+		environment.script = script
+		environment.require = requireModule
+		environment.task = task
+		environment.Instance = InstanceLibrary
+		environment.Random = RandomLibrary
+		environment.os = { clock = clock, time = os.time }
+		environment.warn = function(...)
+			table.insert(harness.warnings, table.concat({ ... }, " "))
+		end
+		return luau.load(source.text, { debugName = source.path, environment = environment })()
+	end
+	return { require = requireModule, run = run }
+end
+
+-- Players --------------------------------------------------------------------
+function harness.newCharacter()
+	local character = Instance.new("Model")
+	for name, className in { HumanoidRootPart = "Part", Humanoid = "Humanoid" } do
+		local child = Instance.new(className)
+		child.Name = name
+		child.Parent = character
+	end
+	return character
+end
+
+function harness.join(userId)
+	local player = Instance.new("Player")
+	player.Name = "Tester"
+	player.UserId = userId
+	player.Character = harness.newCharacter()
+	local playerGui = Instance.new("PlayerGui")
+	playerGui.Name = "PlayerGui"
+	playerGui.Parent = player
+	player.Parent = Players
+	harness.player = player
+	Players.LocalPlayer = player
+	local camera = Instance.new("Camera")
+	camera.Parent = Workspace
+	Workspace.CurrentCamera = camera
+	harness.signal(Players, "PlayerAdded"):Fire(player)
+	return player
+end
+
+function harness.settle(seconds)
+	task.wait(seconds or 0.05)
+end
+
+return harness
