@@ -9,7 +9,7 @@ local RunService = game:GetService("RunService")
 local Client = script.Parent.Parent
 local Locale = require(Client.Controllers.Locale)
 local Make = require(script.Parent.Make)
-local Theme = require(script.Parent.Theme)
+local Theme = require(script.Parent.UITheme)
 local Types = require(ReplicatedStorage.Shared.Types)
 
 export type Panel = "talk" | "notes" | "answers" | "joint"
@@ -143,7 +143,7 @@ local function topBar(parent: Instance, view: View): any
 		Locale.get("ticks", view.ticks),
 		single({
 			TextSize = Theme.small,
-			TextColor3 = Theme.good,
+			TextColor3 = Theme.goodText,
 			Font = Theme.medium,
 			AnchorPoint = Vector2.new(1, 0),
 			Position = UDim2.fromScale(1, 0),
@@ -191,7 +191,7 @@ local function checkRow(view: View, step: Types.Step, isCurrent: boolean, order:
 			AutomaticSize = Enum.AutomaticSize.None,
 			Font = Theme.bold,
 			TextSize = Theme.small,
-			TextColor3 = if complete then Theme.good else Theme.muted,
+			TextColor3 = if complete then Theme.goodText else Theme.muted,
 		}),
 		Make.stack({ Position = UDim2.fromOffset(22, 0), Size = UDim2.new(1, -22, 0, 0) }, {
 			Make.list({ Padding = UDim.new(0, 2) }),
@@ -251,7 +251,7 @@ local function checklistPanel(parent: Instance, view: View, actions: Actions)
 	local scroll = Make.scroll({ Name = "ChecklistScroll", Size = UDim2.fromScale(1, 1) })
 	local nextStep = Hud.nextStep(view)
 	if not nextStep then
-		Make.text(Locale.get("allDone"), { Font = Theme.bold, TextColor3 = Theme.good, Parent = scroll })
+		Make.text(Locale.get("allDone"), { Font = Theme.bold, TextColor3 = Theme.goodText, Parent = scroll })
 		scroll.Parent = panel
 		return
 	end
@@ -398,7 +398,7 @@ local function notesPanel(scroll: Instance, view: View)
 				{
 					TextSize = if reading then Theme.body else Theme.small,
 					Font = if reading then Theme.bold else Theme.regular,
-					TextColor3 = if isWrong then Theme.bad else Theme.ink,
+					TextColor3 = if isWrong then Theme.badText else Theme.ink,
 					LayoutOrder = 2,
 				}
 			),
@@ -407,10 +407,10 @@ local function notesPanel(scroll: Instance, view: View)
 end
 
 local ANSWER_NOTES: { [string]: { key: string, color: Color3 } } = {
-	correct = { key = "statusCorrect", color = Theme.good },
-	wrong = { key = "rowIncorrect", color = Theme.bad },
+	correct = { key = "statusCorrect", color = Theme.goodText },
+	wrong = { key = "rowIncorrect", color = Theme.badText },
 	noted = { key = "saved", color = Theme.muted },
-	notNumber = { key = "notNumber", color = Theme.bad },
+	notNumber = { key = "notNumber", color = Theme.badText },
 }
 
 local function numberInput(input: Types.AnswerInput, view: View, actions: Actions): any
@@ -589,7 +589,7 @@ local function hotbar(parent: Instance, view: View, actions: Actions)
 				BackgroundTransparency = 0.1,
 				BackgroundColor3 = Theme.surface,
 				TextSize = Theme.small,
-				TextColor3 = Theme.warn,
+				TextColor3 = Theme.warnText,
 				Font = Theme.medium,
 				Size = UDim2.fromOffset(270, 26),
 				TextXAlignment = Enum.TextXAlignment.Center,
@@ -645,7 +645,7 @@ local function hotbar(parent: Instance, view: View, actions: Actions)
 end
 
 local TONES: { [string]: Color3 } =
-	{ good = Theme.good, warn = Theme.warn, bad = Theme.bad, info = Theme.ink }
+	{ good = Theme.goodText, warn = Theme.warnText, bad = Theme.badText, info = Theme.ink }
 
 function Hud.toast(parent: Instance, text: string, tone: string, top: number)
 	Make.panel({

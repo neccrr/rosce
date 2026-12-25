@@ -20,16 +20,17 @@ local Remotes = require(Shared.Remotes)
 local Results = require(Client.UI.Results)
 local RoomController = require(Client.Controllers.RoomController)
 local SelfController = require(Client.Controllers.SelfController)
-local Theme = require(Client.UI.Theme)
+local ShiftController = require(Client.Controllers.ShiftController)
+local Theme = require(Client.UI.UITheme)
 local Types = require(Shared.Types)
 
 local CONFIRM_SECONDS = 3
 local LOW_TIME = 60
 local MAX_NOTES = 80
-local DESIGN_SIZE = Vector2.new(1280, 720)
 
--- "walk" is free walking, with or without a room to go to.
-type Screen = "menu" | "walk" | "station" | "card" | "report"
+-- "walk" is free walking, with or without a room to go to. During a clinic shift the
+-- ShiftController draws everything and this file draws nothing.
+type Screen = "menu" | "walk" | "shift" | "station" | "card" | "report"
 type Destination = { mode: Types.Mode, station: string, position: number, total: number }
 
 local screen: Screen = "menu"
@@ -41,33 +42,10 @@ local cardHasNext = false
 local report: Types.ExamReport? = nil
 local timerLabel: any = nil
 
-local gui = Make.new("ScreenGui", {
-	Name = "OsceGui",
-	ResetOnSpawn = false,
+local root = Make.layer("OsceGui", {
 	IgnoreGuiInset = true,
-	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	Parent = Players.LocalPlayer:WaitForChild("PlayerGui"),
 })
-local uiScale = Make.new("UIScale")
-local root = Make.new("Frame", {
-	Name = "Root",
-	BackgroundTransparency = 1,
-	Size = UDim2.fromScale(1, 1),
-	Parent = gui,
-}, { uiScale })
-
--- Small screens get a smaller interface, but never so small that text is unreadable.
-local function updateScale()
-	local size = gui.AbsoluteSize
-	if size.X <= 0 or size.Y <= 0 then
-		return
-	end
-	local scale = math.clamp(math.min(size.X / DESIGN_SIZE.X, size.Y / DESIGN_SIZE.Y), 0.65, 1.5)
-	uiScale.Scale = scale
-	root.Size = UDim2.fromScale(1 / scale, 1 / scale)
-end
-gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateScale)
-updateScale()
 
 local render: () -> ()
 
@@ -298,17 +276,15 @@ local function renderWalking()
 end
 
 function render()
-	for _, child in root:GetChildren() do
-		if child ~= uiScale then
-			child:Destroy()
-		end
-	end
+	Make.clear(root)
 	timerLabel = nil
 
 	if screen == "station" and view then
 		timerLabel = Hud.render(root, view, hudActions(view))
 	elseif screen == "walk" then
 		renderWalking()
+	elseif screen == "shift" then
+		ShiftController.refresh()
 	elseif screen == "card" and card then
 		local shown = card
 		local buttons: { Results.Button } =
@@ -343,12 +319,15 @@ function render()
 			},
 		})
 	else
-		Lobby.render(root, lobbyState, {
+		Lobby.render(root, lobbyState, ShiftController.profile(), {
 			practice = function(station)
 				send("StartSession", "Practice", station)
 			end,
 			exam = function()
 				send("StartSession", "Exam")
+			end,
+			shift = function(id)
+				send("ClinicStart", id)
 			end,
 			toggleLanguage = toggleLanguage,
 			close = function()
@@ -458,7 +437,6 @@ local function onActionResult(result: Types.ActionResult)
 	local room = result.room
 	if room then
 		current.worn = room.worn
-		SelfController.wear(room.worn)
 		if action and action.type == "Say" then
 			PatientController.apply(room)
 		end
@@ -601,16 +579,17 @@ Remotes.get("SessionEnded").OnClientEvent:Connect(function()
 	screen = "walk"
 	render()
 end)
-Players.LocalPlayer.CharacterAdded:Connect(function(character)
-	-- A new character starts without the protective equipment that is still worn.
-	SelfController.clear()
-	if view then
-		character:WaitForChild("Head")
-		SelfController.wear(view.worn)
-	end
-end)
+Players.LocalPlayer.CharacterAdded:Connect(SelfController.clear)
 
 RoomController.connect(onUse, onPlace)
+ShiftController.start(toggleLanguage, function(active)
+	screen = if active then "shift" else "menu"
+	render()
+end, function()
+	if screen == "menu" then
+		render()
+	end
+end)
 render()
 send("ClientReady")
 
@@ -620,7 +599,7 @@ while true do
 	if timerLabel and endsAt then
 		local left = endsAt - Workspace:GetServerTimeNow()
 		timerLabel.Text = Make.clock(left)
-		timerLabel.TextColor3 = if left <= LOW_TIME then Theme.bad else Theme.ink
+		timerLabel.TextColor3 = if left <= LOW_TIME then Theme.badText else Theme.ink
 	end
 	task.wait(0.2)
 end

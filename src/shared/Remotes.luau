@@ -16,6 +16,10 @@ Remotes.names = {
 	"FinishStation", -- ()
 	"NextStation", -- ()
 	"LeaveSession", -- ()
+	"ClinicStart", -- (shiftId)
+	"ClinicAction", -- (action), see HANDLERS in ShiftMachine
+	"ClinicNext", -- (), after a patient's summary
+	"ClinicLeave", -- ()
 	-- server -> client
 	"LobbyState", -- (LobbyState)
 	"GoToRoom", -- (mode, stationId, position, total)
@@ -24,6 +28,8 @@ Remotes.names = {
 	"StationEnded", -- (ScoreCard, hasNext)
 	"ExamReport", -- (ExamReport)
 	"SessionEnded", -- ()
+	"ClinicState", -- (Snapshot?, Outcome?), nil when the shift is over
+	"ClinicProfile", -- (Profile)
 }
 
 function Remotes.create()

@@ -1,7 +1,7 @@
 --!strict
 -- Short helpers for building interface elements.
 
-local Theme = require(script.Parent.Theme)
+local Theme = require(script.Parent.UITheme)
 
 type Props = { [string]: any }
 type Children = { any }
@@ -42,7 +42,7 @@ end
 function Make.stroke(color: Color3?): any
 	return Make.new("UIStroke", {
 		Color = color or Theme.line,
-		Thickness = 1,
+		Thickness = 1.5,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 	})
 end
@@ -106,16 +106,17 @@ function Make.button(text: string, style: string?, onActivated: (() -> ())?, pro
 			AutoButtonColor = onActivated ~= nil,
 			Active = onActivated ~= nil,
 			BackgroundColor3 = fill,
-			Size = UDim2.new(1, 0, 0, 44),
-			Font = Theme.medium,
+			Size = UDim2.new(1, 0, 0, Theme.touch),
+			Font = if style then Theme.bold else Theme.medium,
 			Text = text,
 			TextSize = Theme.body,
 			TextWrapped = true,
 			TextColor3 = if style then Theme.onAccent else Theme.ink,
 		}, props or {}),
-		{ Make.corner(), if style then false else Make.stroke() }
+		{ Make.corner(if style then Theme.pill else nil), if style then false else Make.stroke() }
 	)
 	if onActivated then
+		Theme.bounce(button)
 		button.Activated:Connect(onActivated)
 	end
 	return button
@@ -123,9 +124,96 @@ end
 
 function Make.panel(props: Props, children: Children?): any
 	local panel = Make.new("Frame", merged({ BackgroundColor3 = Theme.surface }, props), children)
-	Make.corner().Parent = panel
-	Make.stroke().Parent = panel
+	Theme.corner(panel, Theme.panelRadius)
+	Theme.stroke(panel)
+	Theme.shadow(panel)
 	return panel
+end
+
+-- A small rounded label, such as a status.
+function Make.pill(text: string, fill: Color3, color: Color3, props: Props?): any
+	return Make.new(
+		"TextLabel",
+		merged({
+			BackgroundColor3 = fill,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, 24),
+			Font = Theme.bold,
+			Text = text,
+			TextSize = 14,
+			TextColor3 = color,
+		}, props or {}),
+		{ Make.corner(Theme.pill), Make.padding(10, 0) }
+	)
+end
+
+local DESIGN_SIZE = Vector2.new(1280, 720)
+
+-- A layer over the 3D view. Small screens get a smaller interface, but never so small
+-- that text is unreadable.
+function Make.layer(name: string, props: Props): any
+	local gui = Make.new(
+		"ScreenGui",
+		merged({ Name = name, ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, props)
+	)
+	local uiScale = Make.new("UIScale")
+	local root = Make.new("Frame", {
+		Name = "Root",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Parent = gui,
+	}, { uiScale })
+	local function update()
+		local size = gui.AbsoluteSize
+		if size.X <= 0 or size.Y <= 0 then
+			return
+		end
+		local scale = math.clamp(math.min(size.X / DESIGN_SIZE.X, size.Y / DESIGN_SIZE.Y), 0.65, 1.5)
+		uiScale.Scale = scale
+		root.Size = UDim2.fromScale(1 / scale, 1 / scale)
+	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(update)
+	update()
+	return root
+end
+
+-- Removes everything a screen drew on a layer.
+function Make.clear(root: Instance)
+	for _, child in root:GetChildren() do
+		if not child:IsA("UIScale") then
+			child:Destroy()
+		end
+	end
+end
+
+-- A window in the middle of the screen, over a dimmed view. Returns its content frame.
+function Make.window(parent: Instance, name: string, size: Vector2, animate: boolean): any
+	Make.new("Frame", {
+		Name = "Backdrop",
+		Active = true, -- keeps clicks away from the room behind it
+		BackgroundColor3 = Theme.shade,
+		BackgroundTransparency = 0.55,
+		Size = UDim2.new(1, 400, 1, 400),
+		Position = UDim2.fromOffset(-200, -200),
+		Parent = parent,
+	})
+	local group = Make.new("CanvasGroup", {
+		Name = name,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, -24, 1, -16),
+		BackgroundColor3 = Theme.surface,
+		Parent = parent,
+	}, {
+		Make.new("UISizeConstraint", { MaxSize = size }),
+		Make.corner(Theme.panelRadius),
+		Make.padding(20, 16),
+	})
+	Theme.stroke(group)
+	if animate then
+		Theme.open(group)
+	end
+	return group
 end
 
 -- A vertical list that scrolls when its content is too tall.

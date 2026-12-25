@@ -9,6 +9,8 @@ local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
 local ContentIndex = require(Shared.Logic.ContentIndex)
 local DataService = require(script.Parent.DataService)
+local GearService = require(script.Parent.GearService)
+local RateLimit = require(script.Parent.RateLimit)
 local Remotes = require(Shared.Remotes)
 local StationRun = require(script.Parent.Parent.StationRun)
 local Types = require(Shared.Types)
@@ -34,7 +36,7 @@ local generator = Random.new()
 local available: { [string]: boolean } = {}
 local sessions: { [number]: Session } = {}
 local lastCase: { [number]: { [string]: string } } = {}
-local budgets: { [number]: { tokens: number, at: number } } = {}
+local isInShift: (Player) -> boolean
 
 local function now(): number
 	return Workspace:GetServerTimeNow()
@@ -42,20 +44,6 @@ end
 
 local function random(min: number, max: number): number
 	return generator:NextNumber(min, max)
-end
-
-local function withinRate(player: Player): boolean
-	local limits = Config.limits
-	local time = os.clock()
-	local budget = budgets[player.UserId] or { tokens = limits.actionBurst, at = time }
-	budget.tokens = math.min(limits.actionBurst, budget.tokens + (time - budget.at) * limits.actionsPerSecond)
-	budget.at = time
-	budgets[player.UserId] = budget
-	if budget.tokens < 1 then
-		return false
-	end
-	budget.tokens -= 1
-	return true
 end
 
 local function sendLobby(player: Player)
@@ -108,7 +96,9 @@ local function onBeginStation(player: Player)
 	end
 	local run = StationRun.new(station, pickCase(player, station), session.mode, random, now())
 	session.run = run
-	Remotes.get("StationStarted"):FireClient(player, run:startPayload(session.index, #session.queue))
+	local payload = run:startPayload(session.index, #session.queue)
+	GearService.wear(player, payload.room.worn)
+	Remotes.get("StationStarted"):FireClient(player, payload)
 end
 
 local function finishStation(player: Player, session: Session, timedOut: boolean)
@@ -119,6 +109,7 @@ local function finishStation(player: Player, session: Session, timedOut: boolean
 	session.run = nil
 	session.ended = true
 	local card = run:finish(now(), timedOut)
+	GearService.wear(player, {})
 	if session.mode == "Exam" then
 		card.newBest = DataService.submit(player.UserId, card.station, {
 			percent = card.percent,
@@ -132,6 +123,7 @@ end
 
 local function endSession(player: Player)
 	sessions[player.UserId] = nil
+	GearService.wear(player, {})
 	Remotes.get("SessionEnded"):FireClient(player)
 	sendLobby(player)
 end
@@ -153,7 +145,7 @@ end
 
 local function onStartSession(player: Player, mode: any, station: any)
 	local current = sessions[player.UserId]
-	if current and current.run then
+	if (current and current.run) or isInShift(player) then
 		return
 	end
 	local queue = {}
@@ -188,6 +180,9 @@ local function onPerformAction(player: Player, raw: any)
 	end
 	local inRoom = WorldService.isInRoom(player, session.queue[session.index])
 	local result = if inRoom then session.run:perform(raw) else session.run:refuse(OUTSIDE)
+	if result.room then
+		GearService.wear(player, result.room.worn)
+	end
 	Remotes.get("ActionResult"):FireClient(player, result)
 end
 
@@ -226,13 +221,19 @@ local function onPlayer(player: Player)
 	sendLobby(player)
 end
 
--- `stations` names the stations with valid content.
-function SessionService.start(stations: { [string]: boolean })
+function SessionService.isActive(player: Player): boolean
+	return sessions[player.UserId] ~= nil
+end
+
+-- `stations` names the stations with valid content. `inShift` tells whether the
+-- player is working a clinic shift instead.
+function SessionService.start(stations: { [string]: boolean }, inShift: (Player) -> boolean)
 	available = stations
+	isInShift = inShift
 
 	local function listen(name: string, callback: (Player, ...any) -> ())
 		Remotes.get(name).OnServerEvent:Connect(function(player, ...)
-			if withinRate(player) then
+			if RateLimit.allow(player) then
 				callback(player, ...)
 			end
 		end)
@@ -252,7 +253,7 @@ function SessionService.start(stations: { [string]: boolean })
 	Players.PlayerRemoving:Connect(function(player)
 		sessions[player.UserId] = nil
 		lastCase[player.UserId] = nil
-		budgets[player.UserId] = nil
+		RateLimit.forget(player)
 		DataService.forget(player.UserId)
 	end)
 

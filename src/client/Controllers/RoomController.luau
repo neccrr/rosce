@@ -8,6 +8,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
 local Layout = require(Shared.Body.Layout)
+local Theme = require(script.Parent.Parent.UI.UITheme)
 
 export type Prompt = { action: string, object: string }
 
@@ -18,7 +19,7 @@ local RoomController = {}
 local prompts: { [string]: ProximityPrompt } = {}
 local guide: Part? = nil
 
-local function building(): Instance
+function RoomController.building(): Instance
 	return Workspace:WaitForChild("OsceWorld"):WaitForChild("Building")
 end
 
@@ -31,7 +32,7 @@ function RoomController.number(station: string): number
 end
 
 function RoomController.room(station: string): Instance
-	return building():WaitForChild(`Room{roomIndex(station)}`)
+	return RoomController.building():WaitForChild(`Room{roomIndex(station)}`)
 end
 
 function RoomController.addPrompt(part: Instance, key: string, onTriggered: () -> ()): ProximityPrompt
@@ -74,7 +75,7 @@ function RoomController.connect(
 	onUse: (station: string, kind: string, name: string) -> (),
 	onPlace: (station: string?, place: string) -> ()
 )
-	for _, child in building():GetChildren() do
+	for _, child in RoomController.building():GetChildren() do
 		local station = child:GetAttribute("Station") :: string?
 		for _, part in if station then child:GetDescendants() else { child } do
 			local place = part:GetAttribute("Place")
@@ -107,16 +108,28 @@ function RoomController.setVisible(station: string, name: string, visible: boole
 	end
 end
 
--- A sign above the door that can be seen through walls. `nil` removes it.
+-- The place just outside a room's door.
+function RoomController.doorstep(room: Instance): CFrame
+	local frame = room:GetAttribute("Frame") :: CFrame
+	return frame * CFrame.new(0, 0.12, -Layout.room.Z / 2 - 2)
+end
+
 function RoomController.guideTo(station: string?, text: string)
+	RoomController.guideAt(
+		if station then RoomController.doorstep(RoomController.room(station)) else nil,
+		text
+	)
+end
+
+-- A mark on the floor with a sign that can be seen through walls. `nil` removes it.
+function RoomController.guideAt(place: CFrame?, text: string)
 	if guide then
 		guide:Destroy()
 		guide = nil
 	end
-	if not station then
+	if not place then
 		return
 	end
-	local frame = RoomController.room(station):GetAttribute("Frame") :: CFrame
 	local part = Instance.new("Part")
 	part.Name = "Guide"
 	part.Anchored = true
@@ -124,22 +137,23 @@ function RoomController.guideTo(station: string?, text: string)
 	part.CanQuery = false
 	part.Transparency = 0.55
 	part.Material = Enum.Material.Neon
-	part.Color = Color3.fromRGB(245, 158, 11)
+	part.Color = Theme.warn
 	part.Size = Vector3.new(Layout.doorWidth, 0.2, 3)
-	part.CFrame = frame * CFrame.new(0, 0.12, -Layout.room.Z / 2 - 2)
+	part.CFrame = place
 	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromOffset(240, 44)
+	gui.Size = UDim2.fromOffset(300, 40)
 	gui.StudsOffset = Vector3.new(0, 6, 0)
 	gui.AlwaysOnTop = true
 	local label = Instance.new("TextLabel")
 	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundColor3 = Color3.fromRGB(161, 82, 6)
-	label.TextColor3 = Color3.new(1, 1, 1)
-	label.Font = Enum.Font.BuilderSansBold
+	label.BackgroundColor3 = Theme.surface
+	label.TextColor3 = Theme.ink
+	label.Font = Theme.bold
 	label.TextSize = 18
 	label.TextWrapped = true
 	label.Text = text
 	label.Parent = gui
+	Theme.corner(label, Theme.pill)
 	gui.Parent = part
 	part.Parent = Workspace
 	guide = part

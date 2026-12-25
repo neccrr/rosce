@@ -56,10 +56,11 @@ for className, names in
 	{
 		RemoteEvent = { "OnServerEvent", "OnClientEvent" },
 		ClickDetector = { "MouseClick", "MouseHoverEnter", "MouseHoverLeave" },
-		GuiButton = { "Activated" },
+		GuiButton = { "Activated", "MouseButton1Down", "MouseButton1Up" },
+		GuiObject = { "MouseEnter", "MouseLeave" },
 		TextBox = { "FocusLost" },
 		Players = { "PlayerAdded", "PlayerRemoving" },
-		Player = { "CharacterAdded" },
+		Player = { "CharacterAdded", "CharacterAppearanceLoaded" },
 		ProximityPrompt = { "Triggered" },
 		UserInputService = { "InputBegan" },
 		Instance = { "DescendantAdded" },
@@ -129,6 +130,21 @@ method("RemoteEvent", "FireClient", function(remote, player, ...)
 	harness.signal(remote, "OnClientEvent"):Fire(table.unpack(arguments))
 end)
 
+-- Tweens arrive at once.
+method("TweenService", "Create", function(_, instance, _, goal)
+	return {
+		Play = function()
+			for name, value in goal do
+				instance[name] = value
+			end
+		end,
+	}
+end)
+local TweenInfoLibrary = {
+	new = function(time)
+		return { Time = time }
+	end,
+}
 method("Workspace", "GetServerTimeNow", clock)
 method("Players", "GetPlayers", function()
 	return if harness.player then { harness.player } else {}
@@ -245,6 +261,7 @@ function harness.context()
 		environment.task = task
 		environment.Instance = InstanceLibrary
 		environment.Random = RandomLibrary
+		environment.TweenInfo = TweenInfoLibrary
 		environment.os = { clock = clock, time = os.time }
 		environment.warn = function(...)
 			table.insert(harness.warnings, table.concat({ ... }, " "))
@@ -252,6 +269,25 @@ function harness.context()
 		return luau.load(source.text, { debugName = source.path, environment = environment })()
 	end
 	return { require = requireModule, run = run }
+end
+
+-- Drops everything an earlier test's scripts listen to, so that only one server runs.
+function harness.reset()
+	for _, named in signals do
+		for _, signal in named do
+			table.clear(signal.handlers)
+		end
+	end
+	for _, name in { "OsceWorld", "ClinicPatient", "Guide" } do
+		local old = harness.Workspace:FindFirstChild(name)
+		if old then
+			old:Destroy()
+		end
+	end
+	local remotes = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
+	if remotes then
+		remotes:Destroy()
+	end
 end
 
 -- Players --------------------------------------------------------------------
@@ -276,6 +312,7 @@ end
 function harness.join(userId)
 	local player = Instance.new("Player")
 	player.Name = "Tester"
+	player.DisplayName = "Tester"
 	player.UserId = userId
 	player.Character = harness.newCharacter()
 	local playerGui = Instance.new("PlayerGui")

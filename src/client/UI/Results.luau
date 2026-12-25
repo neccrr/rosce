@@ -6,7 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Client = script.Parent.Parent
 local Locale = require(Client.Controllers.Locale)
 local Make = require(script.Parent.Make)
-local Theme = require(script.Parent.Theme)
+local Theme = require(script.Parent.UITheme)
 local Types = require(ReplicatedStorage.Shared.Types)
 
 export type Button = { text: string, style: string?, name: string, onActivated: () -> () }
@@ -81,7 +81,7 @@ local function fact(label: string, value: string, order: number, color: Color3?)
 end
 
 local function percentColor(percent: number): Color3
-	return if percent >= PASS_COLOR_FROM then Theme.good else Theme.warn
+	return if percent >= PASS_COLOR_FROM then Theme.goodText else Theme.warnText
 end
 
 local function summary(panel: Instance, percent: number, children: { any })
@@ -112,17 +112,17 @@ end
 
 local function statusText(row: Types.ScoreRow): (string, Color3)
 	if row.status == "outOfOrder" then
-		return Locale.get("rowOutOfOrder"), Theme.warn
+		return Locale.get("rowOutOfOrder"), Theme.warnText
 	elseif row.status == "partial" then
-		return Locale.get("rowPartial", row.count, row.times), Theme.warn
+		return Locale.get("rowPartial", row.count, row.times), Theme.warnText
 	elseif row.status == "incorrect" then
-		return Locale.get("rowIncorrect"), Theme.bad
+		return Locale.get("rowIncorrect"), Theme.badText
 	elseif row.status == "missed" then
-		return Locale.get("rowMissed"), Theme.bad
+		return Locale.get("rowMissed"), Theme.badText
 	elseif row.flagged then
-		return Locale.get("rowLate"), Theme.warn
+		return Locale.get("rowLate"), Theme.warnText
 	end
-	return Locale.get("rowDone"), Theme.good
+	return Locale.get("rowDone"), Theme.goodText
 end
 
 local function points(value: number): string
@@ -196,7 +196,7 @@ local function rowsScroll(panel: Instance): any
 end
 
 local function flaggedColor(flagged: number): Color3?
-	return if flagged > 0 then Theme.bad else nil
+	return if flagged > 0 then Theme.badText else nil
 end
 
 function Results.renderCard(parent: Instance, card: Types.ScoreCard, buttons: { Button })
@@ -208,7 +208,7 @@ function Results.renderCard(parent: Instance, card: Types.ScoreCard, buttons: { 
 		if card.newBest
 			then Make.text(
 				Locale.get("newBest"),
-				{ Font = Theme.bold, TextColor3 = Theme.good, LayoutOrder = 1 }
+				{ Font = Theme.bold, TextColor3 = Theme.goodText, LayoutOrder = 1 }
 			)
 			else false,
 		fact(Locale.get("stepsDone"), `{card.done}/{#card.rows}`, 2),

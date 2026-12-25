@@ -11,6 +11,8 @@ local World = script.Parent.Parent.World
 local Build = require(Shared.Body.Build)
 local ContentIndex = require(Shared.Logic.ContentIndex)
 local Furniture = require(World.Furniture)
+local Choices = require(Shared.Content.Clinic.Choices)
+local Clinic = require(World.Clinic)
 local Hospital = require(World.Hospital)
 local Layout = require(Shared.Body.Layout)
 local Types = require(Shared.Types)
@@ -20,7 +22,9 @@ local DOOR_MARGIN = 3 -- standing in the doorway still counts as inside
 
 local WorldService = {}
 
-local frames: { [string]: CFrame } = {}
+type Area = { frame: CFrame, half: Vector3 }
+
+local areas: { [string]: Area } = {}
 
 -- `resolved` holds the checklists of the stations that can be played.
 function WorldService.build(order: { string }, resolved: { [string]: Types.Checklist })
@@ -30,11 +34,24 @@ function WorldService.build(order: { string }, resolved: { [string]: Types.Check
 	for _, station in order do
 		table.insert(titles, ContentIndex.title(station))
 	end
-	local rooms = Hospital.build(root, titles)
+	local clinicTitles = {}
+	for _, room in Choices.rooms do
+		table.insert(clinicTitles, room.name)
+	end
+	local rooms, clinicRooms = Hospital.build(root, titles, clinicTitles)
+	local half = Layout.room / 2
+	areas.Reception = Hospital.hall
+	for index, room in Choices.rooms do
+		local frame = Hospital.clinicFrame(index)
+		areas[room.id] = { frame = frame, half = half }
+		clinicRooms[index]:SetAttribute("Clinic", room.id)
+		clinicRooms[index]:SetAttribute("Frame", frame)
+		Clinic.furnish(clinicRooms[index], room.id, frame)
+	end
 
 	for index, station in order do
 		local frame = Hospital.roomFrame(index)
-		frames[station] = frame
+		areas[station] = { frame = frame, half = half }
 		local room = rooms[index]
 		room:SetAttribute("Station", station)
 		room:SetAttribute("Frame", frame)
@@ -83,15 +100,16 @@ function WorldService.prepareCharacter(character: Model)
 	end
 end
 
-function WorldService.isInRoom(player: Player, station: string): boolean
+-- `id` is an OSCE station, a clinic room or "Reception".
+function WorldService.isInRoom(player: Player, id: string): boolean
 	local character = player.Character
 	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
-	local frame = frames[station]
-	if not root or not root:IsA("BasePart") or not frame then
+	local area = areas[id]
+	if not root or not root:IsA("BasePart") or not area then
 		return false
 	end
-	local place = frame:PointToObjectSpace(root.CFrame.Position)
-	local half = Layout.room / 2
+	local place = area.frame:PointToObjectSpace(root.CFrame.Position)
+	local half = area.half
 	return math.abs(place.X) <= half.X + 1 and place.Z <= half.Z + 1 and place.Z >= -half.Z - DOOR_MARGIN
 end
 

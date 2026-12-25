@@ -2,18 +2,26 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Shared = ReplicatedStorage.Shared
 local Client = script.Parent.Parent
+local ClinicConfig = require(Shared.Clinic.ClinicConfig)
 local Locale = require(Client.Controllers.Locale)
 local Make = require(script.Parent.Make)
-local Theme = require(script.Parent.Theme)
-local Types = require(ReplicatedStorage.Shared.Types)
+local Progress = require(Shared.Clinic.Progress)
+local Theme = require(script.Parent.UITheme)
+local Types = require(Shared.Types)
 
 export type Actions = {
 	practice: (station: string) -> (),
 	exam: () -> (),
+	shift: (id: string) -> (),
 	toggleLanguage: () -> (),
 	close: () -> (),
 }
+
+local SHIFT_COLORS = { Theme.accentSoft, Theme.badSoft, Theme.skySoft }
+local OSCE_TOP = 192 -- below the shifts
+local FOOTER = 26
 
 local Lobby = {}
 
@@ -34,7 +42,7 @@ local function stationButton(index: number, station: any, state: Types.LobbyStat
 		Name = station.id,
 	})
 	Make.new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = button }, {
-		Make.padding(12, 9),
+		Make.padding(12, 6),
 		Make.list({ Padding = UDim.new(0, 2), VerticalAlignment = Enum.VerticalAlignment.Center }),
 		Make.text(`{index}. {Locale.pick(station.title)}`, {
 			Font = Theme.bold,
@@ -46,7 +54,50 @@ local function stationButton(index: number, station: any, state: Types.LobbyStat
 	return button
 end
 
-function Lobby.render(parent: Instance, state: Types.LobbyState?, actions: Actions)
+local function shiftButtons(parent: Instance, actions: Actions)
+	Make.text(Locale.get("clinic"), {
+		Font = Theme.bold,
+		TextSize = Theme.heading,
+		Position = UDim2.fromOffset(0, 76),
+		Parent = parent,
+	})
+	local row = Make.new("Frame", {
+		Name = "Shifts",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(0, 104),
+		Size = UDim2.new(1, 0, 0, 72),
+		Parent = parent,
+	}, { Make.list({ FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 10) }) })
+	for index, shift in ClinicConfig.shifts do
+		local count = shift.patients or shift.maxLost or 0
+		local button = Make.button("", nil, function()
+			actions.shift(shift.id)
+		end, {
+			Name = shift.id,
+			LayoutOrder = index,
+			BackgroundColor3 = SHIFT_COLORS[index],
+			Size = UDim2.new(1 / #ClinicConfig.shifts, -7, 1, 0),
+			Parent = row,
+		})
+		Make.new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = button }, {
+			Make.padding(14, 9),
+			Make.list({ Padding = UDim.new(0, 2), VerticalAlignment = Enum.VerticalAlignment.Center }),
+			Make.text(Locale.get("shift_" .. shift.id), { Font = Theme.bold, LayoutOrder = 1 }),
+			Make.text(Locale.get("shiftInfo_" .. shift.id, count), {
+				TextSize = Theme.small,
+				TextColor3 = Theme.muted,
+				LayoutOrder = 2,
+			}),
+		})
+	end
+end
+
+function Lobby.render(
+	parent: Instance,
+	state: Types.LobbyState?,
+	profile: { xp: number, coins: number }?,
+	actions: Actions
+)
 	local panel = Make.panel({
 		Name = "Lobby",
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -54,7 +105,7 @@ function Lobby.render(parent: Instance, state: Types.LobbyState?, actions: Actio
 		Size = UDim2.new(1, -40, 1, -24),
 		Parent = parent,
 	}, {
-		Make.new("UISizeConstraint", { MaxSize = Vector2.new(940, 580) }),
+		Make.new("UISizeConstraint", { MaxSize = Vector2.new(940, 660) }),
 		Make.padding(24, 20),
 	})
 
@@ -65,7 +116,13 @@ function Lobby.render(parent: Instance, state: Types.LobbyState?, actions: Actio
 		AutomaticSize = Enum.AutomaticSize.None,
 		Parent = panel,
 	})
-	Make.text(Locale.get("appSubtitle"), {
+	local subtitle = Locale.get("appSubtitle")
+	if profile then
+		local rank = Progress.rank(profile.xp)
+		subtitle =
+			Locale.get("rankLine", Locale.pick(ClinicConfig.ranks[rank].title), profile.xp, profile.coins)
+	end
+	Make.text(subtitle, {
 		TextColor3 = Theme.muted,
 		Position = UDim2.fromOffset(0, 42),
 		Size = UDim2.new(1, -310, 0, 22),
@@ -92,19 +149,32 @@ function Lobby.render(parent: Instance, state: Types.LobbyState?, actions: Actio
 		return
 	end
 
+	shiftButtons(panel, actions)
+	Make.text(Locale.get("disclaimer"), {
+		Name = "Disclaimer",
+		TextSize = 14,
+		TextColor3 = Theme.muted,
+		AutomaticSize = Enum.AutomaticSize.None,
+		TextYAlignment = Enum.TextYAlignment.Bottom,
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, FOOTER),
+		Parent = panel,
+	})
+
 	-- Practice: one button per station.
 	local practice = Make.scroll({
 		Name = "Practice",
-		Position = UDim2.fromOffset(0, 78),
-		Size = UDim2.new(0.62, -12, 1, -78),
+		Position = UDim2.fromOffset(0, OSCE_TOP),
+		Size = UDim2.new(0.62, -12, 1, -OSCE_TOP - FOOTER),
 		Parent = panel,
 	}, {
-		Make.text(Locale.get("practice"), { Font = Theme.bold, TextSize = Theme.heading, LayoutOrder = 1 }),
+		Make.text(Locale.get("osce"), { Font = Theme.bold, TextSize = Theme.heading, LayoutOrder = 1 }),
 		Make.text(Locale.get("practiceInfo"), { TextColor3 = Theme.muted, LayoutOrder = 2 }),
 	})
 	local grid = Make.stack({ LayoutOrder = 3, Parent = practice }, {
 		Make.new("UIGridLayout", {
-			CellSize = UDim2.new(0.5, -5, 0, 78),
+			CellSize = UDim2.new(0.5, -5, 0, 64),
 			CellPadding = UDim2.fromOffset(10, 10),
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
@@ -118,8 +188,8 @@ function Lobby.render(parent: Instance, state: Types.LobbyState?, actions: Actio
 		Name = "Exam",
 		BackgroundColor3 = Theme.accentSoft,
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, 0, 0, 78),
-		Size = UDim2.new(0.38, -12, 1, -78),
+		Position = UDim2.new(1, 0, 0, OSCE_TOP),
+		Size = UDim2.new(0.38, -12, 1, -OSCE_TOP - FOOTER),
 		Parent = panel,
 	}, {
 		Make.corner(),
@@ -137,7 +207,7 @@ function Lobby.render(parent: Instance, state: Types.LobbyState?, actions: Actio
 			then false
 			else Make.text(Locale.get("savingOff"), {
 				TextSize = Theme.small,
-				TextColor3 = Theme.warn,
+				TextColor3 = Theme.warnText,
 				LayoutOrder = 4,
 			}),
 	})

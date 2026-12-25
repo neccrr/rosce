@@ -244,6 +244,19 @@ local function examiner()
 	spot("Examiner", frame * CFrame.new(0, 3.6, -0.8))
 end
 
+-- Runs `place`, which puts things around the origin, and moves them all to `frame`.
+function Furniture.furnish(parent: Instance, frame: CFrame, place: () -> ())
+	model = Instance.new("Model")
+	model.Name = "Furniture"
+	place()
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.CFrame = frame * part.CFrame
+		end
+	end
+	model.Parent = parent
+end
+
 -- `tools` are the ones to pick up in this room.
 function Furniture.build(
 	parent: Instance,
@@ -252,27 +265,34 @@ function Furniture.build(
 	tools: { string },
 	noPatient: boolean
 )
-	model = Instance.new("Model")
-	model.Name = "Furniture"
-	if station == "PPE" then
-		protectiveEquipment()
-	elseif Layout.hasChair(station) then
-		consultationDesk()
-	elseif not noPatient then
-		bed()
-	end
-	if station == "Anthropometry" then
-		measuringEquipment()
-	end
-	handWashing()
-	trolley(tools)
-	examiner()
-	for _, part in model:GetDescendants() do
-		if part:IsA("BasePart") then
-			part.CFrame = frame * part.CFrame
+	Furniture.furnish(parent, frame, function()
+		if station == "PPE" then
+			protectiveEquipment()
+		elseif Layout.hasChair(station) then
+			consultationDesk()
+		elseif not noPatient then
+			bed()
 		end
-	end
-	model.Parent = parent
+		if station == "Anthropometry" then
+			measuringEquipment()
+		end
+		handWashing()
+		trolley(tools)
+		examiner()
+	end)
 end
+
+-- For other rooms. Only inside `furnish`.
+Furniture.kit = {
+	solid = solid,
+	decor = decor,
+	ball = ball,
+	column = column,
+	clickable = clickable,
+	spot = spot,
+	table4 = table4,
+	chair = chair,
+	handWashing = handWashing,
+}
 
 return Furniture

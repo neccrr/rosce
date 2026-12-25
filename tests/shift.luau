@@ -1,0 +1,283 @@
+-- Plays clinic shifts through the same prompts, clicks and buttons a player uses.
+
+local task = require("@lune/task")
+
+local harness = require("./harness")
+
+local WAIT = 0.004
+
+return function(test, equal)
+	local received = harness.received
+	local USER = 43
+	local KEY = `player_{USER}`
+	harness.stored = {}
+	harness.stored[KEY] = { version = 1, xp = 990, coins = 10, patients = 7, cured = 6, shifts = 1 }
+	harness.reset()
+
+	local server = harness.context()
+	local Config = server.require(harness.Shared.Config)
+	Config.limits.actionsPerSecond = 1e6
+	Config.limits.actionBurst = 1e6
+	Config.dataStore.firstRetryDelay = 0.01
+	local ClinicConfig = server.require(harness.Shared.Clinic.ClinicConfig)
+	local Dosing = server.require(harness.Shared.Clinic.Dosing)
+	local Choices = server.require(harness.Shared.Content.Clinic.Choices)
+	local Conditions = server.require(harness.Shared.Content.Clinic.Conditions)
+
+	server.run(harness.Server.Main)
+	local player = harness.join(USER)
+	local character = player.Character
+	local client = harness.context()
+	local clientThread = task.spawn(function()
+		client.run(harness.Client.Main)
+	end)
+	harness.settle()
+
+	local building = harness.Workspace.OsceWorld.Building
+	local screens = player.PlayerGui
+	local remotes = harness.game:GetService("ReplicatedStorage").Remotes
+
+	local function snapshot()
+		return received.ClinicState[1]
+	end
+	local function press(name, layer)
+		local button = screens[layer or "ShiftWindows"]:FindFirstChild(name, true)
+		assert(button, `no button called "{name}"`)
+		harness.signal(button, "Activated"):Fire()
+		harness.settle(WAIT)
+	end
+	local function room(id)
+		for index, entry in Choices.rooms do
+			if entry.id == id then
+				return building[`Clinic{index}`]
+			end
+		end
+		error(id)
+	end
+	local function walkTo(place)
+		local frame = if place == "Reception"
+			then harness.roblox.CFrame.new(-20, 3, 0)
+			else room(place):GetAttribute("Frame")
+		character.HumanoidRootPart.CFrame = frame
+	end
+	local function pressE(spot)
+		local prompt = spot:FindFirstChildOfClass("ProximityPrompt")
+		assert(prompt and prompt.Enabled, `no prompt at {spot.Name}`)
+		harness.signal(prompt, "Triggered"):Fire(player)
+		harness.settle(WAIT)
+	end
+	local function shows(text, layer)
+		for _, item in screens[layer or "ShiftWindows"]:GetDescendants() do
+			local isText = item:IsA("TextLabel") or item:IsA("TextButton")
+			if isText and string.find(item.Text, text, 1, true) then
+				return true
+			end
+		end
+		return false
+	end
+	local function wears(item)
+		local gear = character:FindFirstChild("ClinicGear")
+		return gear ~= nil and gear:FindFirstChild(item) ~= nil
+	end
+
+	-- Finds the condition from what the server sent, by the patient's complaint.
+	local function conditionNow()
+		for _, condition in Conditions do
+			for _, complaint in condition.complaints do
+				if complaint.EN == snapshot().patient.complaint.EN then
+					return condition
+				end
+			end
+		end
+		error("unknown patient")
+	end
+
+	local function putOnGear()
+		walkTo("Decon")
+		pressE(room("Decon").Furniture.DeconSpot)
+		press("gear_Wash")
+		for _, item in ClinicConfig.donning do
+			equal(wears(item), false, item)
+			press("gear_" .. item)
+			equal(wears(item), true, item)
+		end
+	end
+	local function takeOffGear()
+		walkTo("Decon")
+		pressE(room("Decon").Furniture.DeconSpot)
+		for _, item in ClinicConfig.doffing do
+			press("gear_" .. item)
+			equal(wears(item), false, item)
+		end
+		press("gear_Wash")
+	end
+
+	local function treatPatient()
+		local condition = conditionNow()
+		walkTo("Reception")
+		pressE(building.ClinicReceptionSpot)
+		if condition.airborne then
+			putOnGear()
+		end
+		local consult = snapshot().room
+		walkTo(consult)
+		pressE(room(consult).Furniture.ConsultSpot)
+		for _, question in condition.key do
+			press("ask_" .. question)
+			assert(snapshot().answers[question], question)
+		end
+		press("tab_orders")
+		for _, order in condition.needs do
+			press("order_" .. order)
+		end
+		press("CloseWindow")
+		for _, order in condition.needs do
+			local entry
+			for _, choice in Choices.orders do
+				entry = if choice.id == order then choice else entry
+			end
+			walkTo(entry.room)
+			pressE(room(entry.room).Furniture[order .. "Spot"])
+			if order == "Xray" then
+				assert(room("Radiology").Furniture.Lightbox:FindFirstChild("FilmGui"), "film on the wall")
+			end
+		end
+		harness.advance(ClinicConfig.labSeconds)
+		harness.settle(0.3)
+		local readings = snapshot().orders.Vitals.readings
+		walkTo(consult)
+		press("Chart", "ShiftHud")
+		assert(shows(`{readings.weight} kg`), "weight in the results")
+		press("tab_treatment")
+		press("diagnosis_" .. condition.diagnosis)
+		press("therapy_" .. condition.therapy)
+		if condition.formula then
+			press("formula_" .. condition.formula)
+			press(`tablets_{Dosing.tablets(condition.formula, readings.weight)}`)
+		end
+		press("Treat")
+		if condition.airborne then
+			takeOffGear()
+		end
+		equal(snapshot().phase, "summary")
+		equal(snapshot().card.cured, true, condition.id)
+		equal(snapshot().card.accuracy, 1, condition.id)
+	end
+
+	test("players keep their own avatar and get a coat with their name and rank", function()
+		assert(wears("Coat"), "coat")
+		local badge = character.ClinicGear.Coat.NameBadge.SurfaceGui
+		equal(badge.PlayerName.Text, "Tester")
+		equal(badge.Rank.Text, "Koas")
+		for _, name in { "Head", "UpperTorso", "RightHand", "LeftHand", "Humanoid" } do
+			assert(character:FindFirstChild(name), name)
+		end
+		for _, part in character.ClinicGear:GetDescendants() do
+			if part:IsA("BasePart") then
+				equal(part.CanCollide or part.CanQuery or part.CanTouch or part.Anchored, false, part.Name)
+				equal(part.Massless, true)
+				assert(part:FindFirstChildOfClass("Weld").Part0, "welded to the avatar")
+			end
+		end
+	end)
+
+	test("R6 avatars get the same equipment", function()
+		local GearCatalog = server.require(harness.Shared.Gear.GearCatalog)
+		for name, pieces in GearCatalog.items do
+			for _, piece in pieces do
+				assert(piece.r6, name)
+			end
+		end
+	end)
+
+	test("the menu starts a shift, and the pills show where it stands", function()
+		assert(shows("990 XP", "OsceGui"), "saved progress")
+		press("Morning", "OsceGui")
+		equal(snapshot().phase, "patient")
+		assert(shows("Pasien 1/5", "ShiftHud"), "patients")
+		assert(shows(`1/{#snapshot().stages} Pendaftaran`, "ShiftHud"), "stage")
+		assert(harness.Workspace:FindFirstChild("ClinicPatient"), "patient in the hall")
+		assert(harness.Workspace:FindFirstChild("Guide"), "the way")
+		equal(screens.OsceGui.Root:FindFirstChild("Lobby"), nil)
+	end)
+
+	test("a station cannot start during a shift, and actions need the right room", function()
+		received.GoToRoom = nil
+		remotes.StartSession:FireServer("Practice", "Thorax")
+		walkTo("Lab")
+		remotes.ClinicAction:FireServer({ type = "Call" })
+		harness.settle()
+		equal(received.GoToRoom, nil)
+		equal(received.ClinicState[2].ok, false)
+		equal(snapshot().stage, "Registration")
+		assert(shows("ruang yang tepat", "ShiftHud"), "explained")
+	end)
+
+	test("a whole morning shift, played perfectly, ends with an S and saves the rewards", function()
+		for index = 1, 5 do
+			equal(snapshot().number, index)
+			treatPatient()
+			assert(shows("Pelajaran"), "takeaway")
+			press("GoOn")
+		end
+		local report = snapshot().report
+		equal(report.grade, "S")
+		assert(shows("Rapor shift"), "report")
+		harness.settle(0.1)
+		local saved = harness.stored[KEY]
+		equal(saved.xp, 990 + report.xp)
+		equal(saved.coins, 10 + report.coins)
+		equal(saved.patients, 12)
+		equal(saved.shifts, 2)
+		equal(character.ClinicGear.Coat.NameBadge.SurfaceGui.Rank.Text, "Dokter Umum")
+		press("GoOn")
+		equal(received.ClinicState[1], nil)
+		equal(harness.Workspace:FindFirstChild("ClinicPatient"), nil)
+		assert(screens.OsceGui.Root:FindFirstChild("Lobby"), "menu")
+	end)
+
+	test("a new character wears what the player had on, and leaving a shift takes it off", function()
+		press("Endless", "OsceGui")
+		-- Until someone comes who needs protection.
+		for _ = 1, 40 do
+			if snapshot().patient.airborne then
+				break
+			end
+			remotes.ClinicLeave:FireServer()
+			remotes.ClinicStart:FireServer("Endless")
+			harness.settle()
+		end
+		walkTo("Reception")
+		pressE(building.ClinicReceptionSpot)
+		putOnGear()
+		character = harness.newCharacter()
+		player.Character = character
+		equal(wears("N95"), false)
+		harness.signal(player, "CharacterAppearanceLoaded"):Fire(character)
+		harness.settle()
+		assert(wears("Coat") and wears("N95") and wears("FaceShield") and wears("Gloves"), "worn again")
+		press("LeaveShift", "ShiftHud")
+		assert(snapshot(), "asks first")
+		press("LeaveShift", "ShiftHud")
+		equal(received.ClinicState[1], nil)
+		equal(wears("N95"), false)
+		assert(wears("Coat"), "coat stays")
+	end)
+
+	test("in Emergency the clock runs, and a lost patient ends in a summary", function()
+		press("Emergency", "OsceGui")
+		harness.settle(0.3)
+		assert(shows("⏱ 5:00", "ShiftHud") or shows("⏱ 4:5", "ShiftHud"), "clock")
+		harness.advance(301)
+		harness.settle(0.6)
+		equal(snapshot().phase, "summary")
+		equal(snapshot().card.lost, true)
+		assert(shows("Ditangani dokter lain"), "lost")
+	end)
+
+	test("the server gave no warnings", function()
+		equal(table.concat(harness.warnings, "\n"), "")
+	end)
+
+	task.cancel(clientThread)
+end

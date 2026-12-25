@@ -1,6 +1,29 @@
 # OSCE Sim
 
-A Roblox game for first-year medical students to practise the OSCE, a clinical skills exam. Players walk freely through a hospital, meet patients in their rooms, pick up tools and work through the examiner's checklist, in Indonesian or English.
+A Roblox game for medical students, in Indonesian or English. Players walk through one hospital with their own avatar and choose between two modes:
+
+- **Clinic shifts:** see random patients with a cough in the lung clinic, decide which tests to order, diagnose, treat and earn XP and coins.
+- **OSCE stations:** work through the examiner's checklist in eight rooms, as practice or as a timed exam.
+
+> For simulation and education only. It does not replace professional medical advice.
+
+## Clinic shifts
+
+| Shift | Patients | Pressure |
+|---|---|---|
+| Morning | 5 | No timer |
+| Emergency | 5, more of them urgent | 5 minutes per patient |
+| Endless | Until 3 are not treated correctly | No timer |
+
+1. Press **E** at the waiting patient in reception.
+2. If the tablet warns of airborne risk, put on N95, face shield and gloves in the PPE room. Everyone sees them on your avatar.
+3. Ask questions in the exam room, order tests on the tablet, and do them in Radiology, the lab and the weighing room.
+4. Choose the diagnosis, the treatment and, for TB, the number of tablets for the patient's weight.
+5. Take the PPE off in the right order, then read the patient's summary.
+
+A patient who may have airborne TB takes six stages, and the others take four. A report card with a grade from S to C closes the shift. XP leads from Koas to Dokter Umum, Spesialis Paru and Kepala Klinik.
+
+## OSCE stations
 
 | Room | Station | Exam time |
 |---|---|---|
@@ -17,7 +40,7 @@ A Roblox game for first-year medical students to practise the OSCE, a clinical s
 
 > The steps follow a student skills-lab checklist. The patients, their findings and the points per step are made up. Check them against your faculty's current checklist before you study from them.
 
-## How to play
+### How to play a station
 
 1. Pick a station from the menu or at reception, then follow the sign to the room.
 2. Press **E** at the examiner to start.
@@ -48,7 +71,7 @@ Use this if you want edits to appear in Studio as you make them.
 
 To build a place file instead, run `rojo build -o OSCESim.rbxl`.
 
-## Edit the checklists
+## Edit the OSCE checklists
 
 Everything you need to edit is in `src/shared/Content`. You can edit it on GitHub with the pencil button.
 
@@ -126,7 +149,29 @@ The game leaves out a station with a mistake and explains it in Studio's Output 
 
 The checks on GitHub report the same message on each pull request.
 
-## Change the rules
+## Edit the clinic
+
+| File | Holds |
+|---|---|
+| `src/shared/Content/Clinic/Conditions.luau` | the ten conditions: complaints, answers, readings, film, right diagnosis and treatment, lesson |
+| `src/shared/Content/Clinic/Choices.luau` | the questions, tests, diagnoses and treatments a player can pick |
+| `src/shared/Clinic/ClinicConfig.luau` | patients per shift, timer, points, XP, coins, grades and ranks |
+| `src/shared/Clinic/Dosing.luau` | TB tablets per weight band |
+| `src/shared/Gear/GearCatalog.luau` | the coat, badge and PPE worn on the avatar |
+
+To add a condition, copy a block in `Conditions.luau`, give it a new `id` and `group`, and change its values. Lists such as `complaints` can hold several versions, and the game picks one. `needs` are the tests that earn points, `useful` ones are free to order, and any other test costs points.
+
+### Clinical sources
+
+- Adult tablets per weight (4FDC 150/75/400/275): [PMC7038290](https://pmc.ncbi.nlm.nih.gov/articles/PMC7038290/table/T4)
+- Child tablets per weight (75/50/150): [Alomedika](https://alomedika.com/penyakit/kesehatan-anak/tuberkulosis-paru-pada-anak/penatalaksanaan)
+- When to suspect TB, and TB with rifampicin resistance: [Kemenkes technical guide, 2025](https://p2.kemkes.go.id/wp-content/uploads/2025/12/Buku-Petunjuk-Teknis-Penatalaksanaan-Tuberkulosis-Sensitif-Obat-di-Indonesia_FINAL.pdf)
+- TCM as the main diagnostic test: [Kemenkes](https://jdih.kemkes.go.id/common/dokumen/2025sepp348.pdf)
+- Order of putting PPE on and taking it off: [CDC](https://www.cdc.gov/infection-control/hcp/isolation-precautions/appendix-a-figure.html)
+
+The dose tables have not been compared with the ones in the 2025 Kemenkes guide. Check them before students use the game.
+
+## Change the OSCE rules
 
 `src/shared/Config.luau` holds the station order, time limit, scoring and tolerances.
 
@@ -143,6 +188,10 @@ The checks on GitHub report the same message on each pull request.
 - Patients keep a vest and shorts on during examinations, to stay within Roblox's rules.
 - Checklists are in shared modules, which reach every player's device. A determined player could read them, so do not use this for a graded exam.
 
+- `src/shared/Clinic/ShiftMachine.luau` is the one state machine for clinic shifts. The server runs it and sends a snapshot, and the HUD, tablet and report only draw that snapshot.
+- The coat, badge and PPE are welded on top of the player's own avatar. The game never changes the avatar's hair, face, clothes or body.
+- `src/client/UI/UITheme.luau` holds the colours, fonts, corners, shadows and animations of every panel.
+
 ## Tests
 
 ```
@@ -150,4 +199,4 @@ lune run tests/run             # everything
 lune run tests/run scoring     # one file
 ```
 
-The tests check the content, the scoring, every case of every station done perfectly, and full Practice and Exam runs in which the real server and client scripts play against each other through the same clicks a player makes. They do not replace a playtest in Studio.
+The tests check the content, the scoring, every case of every station done perfectly, and full clinic shifts, Practice and Exam runs in which the real server and client scripts play against each other through the same clicks a player makes. They do not replace a playtest in Studio.

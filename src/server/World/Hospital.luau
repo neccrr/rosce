@@ -1,5 +1,6 @@
 --!strict
--- Builds the hospital shell: reception, corridor and one empty room per station.
+-- Builds the hospital shell: reception in the middle, the OSCE rooms on one side of it
+-- and the lung clinic on the other. Rooms are empty here.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -38,6 +39,20 @@ function Hospital.roomFrame(index: number): CFrame
 	end
 	return CFrame.new(x, 0, z)
 end
+
+-- The lung clinic lies on the other side of reception.
+function Hospital.clinicFrame(index: number): CFrame
+	local frame = Hospital.roomFrame(index)
+	local column = (index - 1) // 2
+	local x = -RECEPTION_LENGTH - column * ROOM_WIDTH - ROOM_WIDTH / 2
+	return CFrame.new(x, 0, frame.Position.Z) * frame.Rotation
+end
+
+-- The middle of the reception hall and half its size.
+Hospital.hall = {
+	frame = CFrame.new(-RECEPTION_LENGTH / 2, 0, 0),
+	half = Vector3.new(RECEPTION_LENGTH / 2, HEIGHT, RECEPTION_HALF),
+}
 
 -- A wall along the frame's X axis with a coloured rail, like in a clinic.
 local function wall(parent: Instance, frame: CFrame, length: number, bottom: number?)
@@ -110,8 +125,7 @@ local function window(parent: Instance, frame: CFrame, width: number)
 	pane("WindowBar", Vector3.new(0.15, 4, 0.32), colors.paper)
 end
 
-local function room(parent: Instance, index: number, title: Types.Text)
-	local frame = Hospital.roomFrame(index)
+local function room(parent: Instance, frame: CFrame, lines: { string })
 	local depth, width = ROOM_DEPTH / 2, ROOM_WIDTH / 2
 	wall(parent, frame * CFrame.new(0, 0, depth), ROOM_WIDTH)
 	window(parent, frame * CFrame.new(-6, 0, depth - 0.35), 7)
@@ -138,7 +152,7 @@ local function room(parent: Instance, index: number, title: Types.Text)
 		colors.trim,
 		DECOR
 	)
-	Build.sign(sign, { `{index}. {title.ID}`, title.EN }, colors.paper)
+	Build.sign(sign, lines, colors.paper)
 	local sill = Vector3.new(Layout.doorWidth, 0.06, 2.4)
 	Build.part(parent, "Doorway", sill, frame * CFrame.new(0, 0.03, -depth), colors.trim, DECOR)
 	ceilingLight(parent, frame * CFrame.new(-5, 0, 1), 22)
@@ -149,13 +163,12 @@ local function reception(root: Instance, titles: { Types.Text })
 	for _, sign in { 1, -1 } do
 		wall(root, CFrame.new(-RECEPTION_LENGTH / 2, 0, sign * RECEPTION_HALF), RECEPTION_LENGTH)
 	end
-	wall(root, CFrame.new(-RECEPTION_LENGTH, 0, 0) * QUARTER, RECEPTION_HALF * 2)
-	for _, z in { -2.6, 2.6 } do
+	for _, x in { -2.6, 2.6 } do
 		Build.part(
 			root,
 			"EntranceDoor",
-			Vector3.new(0.4, 9, 5),
-			CFrame.new(-RECEPTION_LENGTH + 0.4, 4.5, z),
+			Vector3.new(5, 9, 0.4),
+			CFrame.new(-19.5 + x, 4.5, RECEPTION_HALF - 0.4),
 			colors.glass,
 			{ material = Enum.Material.Glass }
 		)
@@ -182,6 +195,12 @@ local function reception(root: Instance, titles: { Types.Text })
 		{ transparency = 1, collide = false }
 	)
 	spot:SetAttribute("Place", "Reception")
+	local clinicSpot = spot:Clone()
+	clinicSpot.Name = "ClinicReceptionSpot"
+	clinicSpot.CFrame = desk * CFrame.new(4.4, 3.6, -1)
+	clinicSpot:SetAttribute("Place", nil)
+	clinicSpot:SetAttribute("ClinicPlace", "Reception")
+	clinicSpot.Parent = root
 	local banner = Build.part(
 		root,
 		"Banner",
@@ -191,6 +210,21 @@ local function reception(root: Instance, titles: { Types.Text })
 		DECOR
 	)
 	Build.sign(banner, { "RS OSCE Sim", "Latihan ujian keterampilan klinis" }, colors.paper)
+
+	for _, wing in
+		{
+			{ x = -0.5, turn = 90, lines = { "Ruang OSCE ›", "OSCE rooms" } },
+			{
+				x = 0.5 - RECEPTION_LENGTH,
+				turn = -90,
+				lines = { "‹ Klinik Paru & TB", "Lung & TB clinic" },
+			},
+		}
+	do
+		local frame = CFrame.new(wing.x, 10.6, 0) * CFrame.Angles(0, math.rad(wing.turn), 0)
+		local sign = Build.part(root, "WingSign", Vector3.new(11, 1.9, 0.2), frame, colors.trim, DECOR)
+		Build.sign(sign, wing.lines, colors.paper)
+	end
 
 	-- List of rooms beside the corridor.
 	local lines = { "Ruang / Rooms" }
@@ -211,17 +245,24 @@ local function reception(root: Instance, titles: { Types.Text })
 	bench(root, CFrame.new(-13, 0, 14), 9)
 	plant(root, -34.5, -13)
 	plant(root, -3, -13)
-	plant(root, -19.5, 14.5)
+	plant(root, -6.5, 14.5)
 	for _, x in { -30, -19, -8 } do
 		ceilingLight(root, CFrame.new(x, 0, 0), 30)
 	end
 end
 
-function Hospital.build(parent: Instance, titles: { Types.Text }): { Model }
+-- Returns the rooms of both wings, in the order of the titles.
+function Hospital.build(
+	parent: Instance,
+	titles: { Types.Text },
+	clinicTitles: { Types.Text }
+): ({ Model }, { Model })
 	local root = Instance.new("Model")
 	root.Name = "Building"
 	local columns = math.ceil(#titles / 2)
+	local clinicColumns = math.ceil(#clinicTitles / 2)
 	local length = columns * ROOM_WIDTH
+	local clinicLength = clinicColumns * ROOM_WIDTH
 	local wardDepth = (HALF_CORRIDOR + ROOM_DEPTH) * 2
 
 	local function slab(name: string, x: number, sizeX: number, sizeZ: number)
@@ -231,29 +272,57 @@ function Hospital.build(parent: Instance, titles: { Types.Text }): { Model }
 	end
 	slab("Reception", -RECEPTION_LENGTH / 2, RECEPTION_LENGTH, RECEPTION_HALF * 2)
 	slab("Ward", length / 2, length, wardDepth)
-	local walkway = Vector3.new(length + 22, 0.04, 5)
-	Build.part(root, "Walkway", walkway, CFrame.new(length / 2 - 11, 0.02, 0), colors.aisle, DECOR)
+	slab("Clinic", -RECEPTION_LENGTH - clinicLength / 2, clinicLength, wardDepth)
+	local walkway = Vector3.new(length + clinicLength + RECEPTION_LENGTH, 0.04, 5)
+	local middle = (length - clinicLength - RECEPTION_LENGTH) / 2
+	Build.part(root, "Walkway", walkway, CFrame.new(middle, 0.02, 0), colors.aisle, DECOR)
 
+	-- The far end of each wing. The clinic's last rooms bring their own side walls.
 	local finish = CFrame.new(length, 0, 0) * QUARTER
 	wall(root, finish, wardDepth)
 	window(root, finish * CFrame.new(0, 0, -0.35), 8)
 	plant(root, length - 2, 0)
+	local clinicFinish = CFrame.new(-RECEPTION_LENGTH - clinicLength, 0, 0) * QUARTER
+	wall(root, clinicFinish, HALF_CORRIDOR * 2)
+	window(root, clinicFinish * CFrame.new(0, 0, 0.35), 8)
+	plant(root, 2 - RECEPTION_LENGTH - clinicLength, 0)
+	-- Between reception and the first clinic rooms.
+	for _, sign in { 1, -1 } do
+		wall(
+			root,
+			CFrame.new(-RECEPTION_LENGTH, 0, sign * (HALF_CORRIDOR + ROOM_DEPTH / 2)) * QUARTER,
+			ROOM_DEPTH
+		)
+	end
+
 	for column = 1, columns do
 		ceilingLight(root, CFrame.new((column - 0.5) * ROOM_WIDTH, 0, 0), 26)
 		bench(root, CFrame.new((column - 1) * ROOM_WIDTH + 5, 0, HALF_CORRIDOR - 1.3), 6)
 	end
+	for column = 1, clinicColumns do
+		local x = -RECEPTION_LENGTH - (column - 0.5) * ROOM_WIDTH
+		ceilingLight(root, CFrame.new(x, 0, 0), 26)
+		bench(root, CFrame.new(x + 8, 0, HALF_CORRIDOR - 1.3), 6)
+	end
 	reception(root, titles)
 
-	local rooms = {}
+	local rooms, clinicRooms = {}, {}
 	for index, title in titles do
 		local model = Instance.new("Model")
 		model.Name = `Room{index}`
-		room(model, index, title)
+		room(model, Hospital.roomFrame(index), { `{index}. {title.ID}`, title.EN })
 		model.Parent = root
 		rooms[index] = model
 	end
+	for index, title in clinicTitles do
+		local model = Instance.new("Model")
+		model.Name = `Clinic{index}`
+		room(model, Hospital.clinicFrame(index), { title.ID, title.EN })
+		model.Parent = root
+		clinicRooms[index] = model
+	end
 	root.Parent = parent
-	return rooms
+	return rooms, clinicRooms
 end
 
 return Hospital

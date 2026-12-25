@@ -1,0 +1,266 @@
+--!strict
+-- What stays on screen while walking: two slim pills, the next step and a small dock.
+-- The parts are made once and then updated, so numbers can count and bars can move.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage.Shared
+local Client = script.Parent.Parent
+local ClinicConfig = require(Shared.Clinic.ClinicConfig)
+local Locale = require(script.Parent.Locale)
+local Make = require(Client.UI.Make)
+local Progress = require(Shared.Clinic.Progress)
+local ShiftMachine = require(Shared.Clinic.ShiftMachine)
+local Theme = require(Client.UI.UITheme)
+
+export type Profile = { xp: number, coins: number }
+export type Actions = { chart: () -> (), language: () -> (), leave: () -> () }
+
+local HUDController = {}
+HUDController.__index = HUDController
+
+export type HUD = typeof(setmetatable(
+	{} :: {
+		root: any,
+		rank: any,
+		fill: any,
+		coins: any,
+		shift: any,
+		streak: any,
+		goal: any,
+		stage: any,
+		clock: any,
+		toast: any,
+		leave: any,
+		chart: any,
+		shown: Profile?,
+		toastCount: number,
+	},
+	HUDController
+))
+
+local TOAST_SECONDS = 5
+local LOW_TIME = 60
+local COUNT_STEPS = 16
+
+local function label(text: string, props: { [string]: any }): any
+	local settings: { [string]: any } = {
+		Size = UDim2.new(0, 0, 1, 0),
+		AutomaticSize = Enum.AutomaticSize.X,
+		TextWrapped = false,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		Font = Theme.bold,
+		TextSize = Theme.small,
+	}
+	for name, value in props do
+		settings[name] = value
+	end
+	return Make.text(text, settings)
+end
+
+local function chip(name: string, order: number, children: { any }): any
+	local frame = Make.new("Frame", {
+		Name = name,
+		LayoutOrder = order,
+		BackgroundColor3 = Theme.surface,
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, 38),
+	}, {
+		Make.padding(16, 0),
+		Make.list({
+			FillDirection = Enum.FillDirection.Horizontal,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			Padding = UDim.new(0, 10),
+		}),
+	})
+	Theme.corner(frame, Theme.pill)
+	Theme.stroke(frame)
+	for _, child in children do
+		child.Parent = frame
+	end
+	return frame
+end
+
+function HUDController.new(root: any, actions: Actions): HUD
+	local rank = label("", { Name = "Rank", LayoutOrder = 1 })
+	local fill = Make.new("Frame", {
+		BackgroundColor3 = Theme.sky,
+		Size = UDim2.fromScale(0, 1),
+	}, { Make.corner(Theme.pill) })
+	local track = Make.new("Frame", {
+		LayoutOrder = 2,
+		BackgroundColor3 = Theme.line,
+		Size = UDim2.fromOffset(84, 8),
+	}, { Make.corner(Theme.pill), fill })
+	local coins = label("", { Name = "Coins", LayoutOrder = 3, TextColor3 = Theme.warnText })
+	local shift = label("", { Name = "Patients", LayoutOrder = 1 })
+	local streak = label("", { Name = "Streak", LayoutOrder = 2, TextColor3 = Theme.warnText })
+	local clock = label("", { Name = "Clock", LayoutOrder = 3 })
+
+	Make.new("Frame", {
+		Name = "Pills",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 4),
+		Size = UDim2.new(1, 0, 0, 38),
+		Parent = root,
+	}, {
+		Make.list({
+			FillDirection = Enum.FillDirection.Horizontal,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		}),
+		chip("PlayerPill", 1, { rank, track, coins }),
+		chip("ShiftPill", 2, { shift, streak, clock }),
+	})
+
+	local stage = Make.pill("", Theme.accentSoft, Theme.accent, { Name = "Stage", LayoutOrder = 1 })
+	local goal = label("", { Name = "Goal", LayoutOrder = 2, TextSize = Theme.body })
+	local banner = chip("Objective", 1, { stage, goal })
+	banner.AnchorPoint = Vector2.new(0.5, 0)
+	banner.Position = UDim2.new(0.5, 0, 0, 50)
+	banner.Parent = root
+
+	local toast = label("", {
+		Name = "Toast",
+		Visible = false,
+		BackgroundTransparency = 0,
+		BackgroundColor3 = Theme.warnSoft,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 96),
+		Size = UDim2.fromOffset(0, 38),
+		ZIndex = 50, -- over an open window
+		Parent = root,
+	})
+	Theme.corner(toast, Theme.pill)
+	Make.padding(18, 0).Parent = toast
+
+	-- In the middle of the left edge: clear of the chat, the thumbstick and the jump button.
+	local dock = Make.new("Frame", {
+		Name = "Dock",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 10, 0.36, 0),
+		Size = UDim2.fromOffset(52, 176),
+		Parent = root,
+	}, { Make.list() })
+	local function dockButton(name: string, icon: string, order: number, onActivated: () -> ()): any
+		return Make.button(icon, nil, onActivated, {
+			Name = name,
+			LayoutOrder = order,
+			Size = UDim2.fromOffset(52, 52),
+			TextSize = 24,
+			Parent = dock,
+		})
+	end
+	local chart = dockButton("Chart", "📋", 1, actions.chart)
+	Make.new("Frame", {
+		Name = "Dot",
+		Visible = false,
+		BackgroundColor3 = Theme.bad,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(1, -6, 0, 6),
+		Size = UDim2.fromOffset(14, 14),
+		Parent = chart,
+	}, { Make.corner(Theme.pill) })
+	dockButton("ShiftLanguage", "🌐", 2, actions.language)
+	local leave = dockButton("LeaveShift", "🚪", 3, actions.leave)
+
+	return setmetatable({
+		root = root,
+		rank = rank,
+		fill = fill,
+		coins = coins,
+		shift = shift,
+		streak = streak,
+		goal = goal,
+		stage = stage,
+		clock = clock,
+		toast = toast,
+		leave = leave,
+		chart = chart,
+		shown = nil :: Profile?,
+		toastCount = 0,
+	}, HUDController)
+end
+
+local function floating(self: HUD, text: string, color: Color3, x: number)
+	local float = label(text, {
+		Name = "Float",
+		TextSize = Theme.heading,
+		TextColor3 = color,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, x, 0, 60),
+		Size = UDim2.fromOffset(0, 26),
+		ZIndex = 60,
+		Parent = self.root,
+	})
+	Theme.float(float)
+end
+
+-- Counts the coins up and moves the XP bar.
+function HUDController.setProfile(self: HUD, profile: Profile)
+	local before = self.shown
+	self.shown = { xp = profile.xp, coins = profile.coins }
+	local index, share = Progress.rank(profile.xp)
+	self.rank.Text = Locale.pick(ClinicConfig.ranks[index].title)
+	Theme.play(self.fill, Theme.motion.fill, { Size = UDim2.fromScale(share, 1) })
+	if not before or profile.coins <= before.coins then
+		self.coins.Text = `🪙 {profile.coins}`
+		return
+	end
+	floating(self, `+{profile.xp - before.xp} XP`, Theme.skyText, -260)
+	floating(self, Locale.get("plusCoins", profile.coins - before.coins), Theme.warnText, 260)
+	local from = before.coins
+	task.spawn(function()
+		for step = 1, COUNT_STEPS do
+			-- A newer change takes over.
+			local shown = self.shown
+			if not shown or shown.coins ~= profile.coins then
+				return
+			end
+			self.coins.Text = `🪙 {math.floor(from + (profile.coins - from) * step / COUNT_STEPS + 0.5)}`
+			task.wait(0.03)
+		end
+	end)
+end
+
+function HUDController.setSnapshot(self: HUD, snapshot: ShiftMachine.Snapshot, goalText: string)
+	self.shift.Text = if snapshot.total
+		then Locale.get("patientOf", snapshot.number, snapshot.total)
+		else Locale.get("patientLives", snapshot.number, snapshot.lives or 0)
+	self.streak.Text = `🔥 {snapshot.streak}`
+	local stages = snapshot.stages
+	self.goal.Parent.Visible = stages ~= nil
+	if stages then
+		self.stage.Text =
+			`{snapshot.stagePosition}/{#stages} {Locale.get("stage_" .. (snapshot.stage or ""))}`
+		self.goal.Text = goalText
+	end
+end
+
+function HUDController.setClock(self: HUD, secondsLeft: number?)
+	self.clock.Text = if secondsLeft then `⏱ {Make.clock(secondsLeft)}` else ""
+	self.clock.TextColor3 = if secondsLeft and secondsLeft <= LOW_TIME then Theme.badText else Theme.ink
+end
+
+function HUDController.setUnread(self: HUD, unread: boolean)
+	self.chart.Dot.Visible = unread
+end
+
+function HUDController.setConfirming(self: HUD, confirming: boolean)
+	self.leave.BackgroundColor3 = if confirming then Theme.badSoft else Theme.surface
+end
+
+function HUDController.notify(self: HUD, text: string)
+	self.toastCount += 1
+	local count = self.toastCount
+	self.toast.Text = text
+	self.toast.Visible = true
+	task.delay(TOAST_SECONDS, function()
+		if self.toastCount == count then
+			self.toast.Visible = false
+		end
+	end)
+end
+
+return HUDController
