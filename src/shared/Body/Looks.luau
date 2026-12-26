@@ -1,8 +1,7 @@
 --!strict
--- How a clinic patient looks. The same name always gives the same person.
+-- How a hospital patient looks. The same name always gives the same person.
 
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Figure = require(ReplicatedStorage.Shared.Body.Figure)
+local Rig = require(script.Parent.Rig)
 
 local rgb = Color3.fromRGB
 local TOPS =
@@ -12,7 +11,7 @@ local OLD_AGE = 60
 
 local Looks = {}
 
-function Looks.of(patient: { name: string, age: number, sex: string, child: boolean }): Figure.Look
+function Looks.of(patient: { name: string, age: number, sex: string, child: boolean }): Rig.Look
 	local sum = 0
 	for index = 1, #patient.name do
 		sum += string.byte(patient.name, index) * index

@@ -1,30 +1,27 @@
 --!strict
--- This player's own patient in the clinic, with a small sign overhead, and the film on
--- the radiology wall.
+-- The sign over the head of this player's own patient, and the film on the radiology
+-- wall. The patient itself is played by PatientActors.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage.Shared
 local Client = script.Parent.Parent
 local Choices = require(Shared.Content.Clinic.Choices)
-local ClinicLayout = require(Shared.Clinic.ClinicLayout)
-local Figure = require(Shared.Body.Figure)
 local Icons = require(Shared.UI.Icons)
-local Looks = require(script.Parent.Looks)
 local Make = require(Client.UI.Make)
+local PatientActors = require(script.Parent.PatientActors)
 local ShiftMachine = require(Shared.Clinic.ShiftMachine)
-local Skeleton = require(Shared.Body.Skeleton)
 local Theme = require(Client.UI.UITheme)
 local XrayView = require(Client.UI.XrayView)
 
 local FLASH_SECONDS = 0.35
+local RETRY_SECONDS = 0.2
 
 local ClinicPatient = {}
 
-local figure: Figure.Figure? = nil
-local shownNumber = 0
-local shownAt = ""
+local sign: BillboardGui? = nil
+local shownId = ""
+local shownNeed = ""
 local film: Instance? = nil
 local shownFilm: string? = nil
 
@@ -37,22 +34,23 @@ local function removeFilm()
 end
 
 function ClinicPatient.clear()
-	if figure then
-		figure:destroy()
-		figure = nil
+	if sign then
+		sign:Destroy()
+		sign = nil
 	end
-	shownNumber, shownAt = 0, ""
+	shownId = ""
 	removeFilm()
 end
 
-local function overhead(shown: Figure.Figure, name: string)
+local function overhead(head: Instance, name: string): BillboardGui
 	local gui = Make.new("BillboardGui", {
 		Name = "Overhead",
 		Size = UDim2.fromOffset(190, 34),
 		StudsOffset = Vector3.new(0, 1.9, 0),
 		MaxDistance = 60,
 		AlwaysOnTop = true,
-		Parent = shown.model:FindFirstChild("Head"),
+		Adornee = head,
+		Parent = head,
 	})
 	Make.new("Frame", {
 		Name = "Panel",
@@ -72,6 +70,7 @@ local function overhead(shown: Figure.Figure, name: string)
 			TextColor3 = Theme.ink,
 		}),
 	})
+	return gui
 end
 
 local NEEDS: { [string]: string } = {
@@ -82,25 +81,25 @@ local NEEDS: { [string]: string } = {
 	goalWait = "hourglass",
 	goalTreat = "pill",
 	goalDecon = "check",
+	goalTeam = "users",
 }
 
 -- What the patient is waiting for.
-local function showNeed(shown: Figure.Figure, goal: ShiftMachine.Goal)
+local function showNeed(gui: BillboardGui, goal: ShiftMachine.Goal)
 	local name = NEEDS[goal.key]
 	for _, order in Choices.orders do
 		if order.id == goal.order then
 			name = order.icon
 		end
 	end
-	local panel = (shown.model:FindFirstChild("Head") :: any).Overhead.Panel
-	if panel:GetAttribute("Need") == name then
-		return
-	end
-	panel:SetAttribute("Need", name)
+	local panel = (gui :: any).Panel
 	local old = panel:FindFirstChild("Icon")
-	if old then
+	if old and shownNeed == name then
+		return
+	elseif old then
 		old:Destroy()
 	end
+	shownNeed = name
 	Icons.new(name, 20, Theme.accent, {
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 12, 0.5, 0),
@@ -108,36 +107,35 @@ local function showNeed(shown: Figure.Figure, goal: ShiftMachine.Goal)
 	})
 end
 
+-- Puts the sign on the patient, who may arrive a little later than the shift's state.
+local function showSign(id: string, name: string, goal: ShiftMachine.Goal)
+	if shownId ~= id then
+		ClinicPatient.clear()
+		shownId = id
+	end
+	if not sign then
+		local model = PatientActors.find(id)
+		if not model then
+			task.delay(RETRY_SECONDS, function()
+				if shownId == id and not sign then
+					showSign(id, name, goal)
+				end
+			end)
+			return
+		end
+		sign = overhead(model:FindFirstChild("Head") :: Instance, name)
+	end
+	showNeed(sign :: BillboardGui, goal)
+end
+
 -- `roomOf` finds a clinic room by its id.
 function ClinicPatient.show(snapshot: ShiftMachine.Snapshot, roomOf: (string) -> Instance)
-	local patient = snapshot.patient
-	if not patient then
+	local patient, goal = snapshot.patient, snapshot.goal
+	if not patient or not goal then
 		ClinicPatient.clear()
 		return
 	end
-	local shown = figure
-	if not shown or shownNumber ~= snapshot.number then
-		ClinicPatient.clear()
-		local created = Figure.new(Workspace, "ClinicPatient", Looks.of(patient))
-		overhead(created, patient.name)
-		figure, shown = created, created
-		shownNumber = snapshot.number
-	end
-	local current = shown :: Figure.Figure
-	local where = `{patient.at}:{patient.spot}`
-	if shownAt ~= where then
-		shownAt = where
-		local spot = ClinicLayout.patient(patient.spot)
-		local base = CFrame.new()
-		if patient.at ~= "Reception" then
-			base = roomOf(patient.at):GetAttribute("Frame") :: CFrame
-		end
-		current:pose(base * spot.frame, Skeleton.shape(spot.shape))
-	end
-	local goal = snapshot.goal
-	if goal then
-		showNeed(current, goal)
-	end
+	showSign(patient.id, patient.name, goal)
 
 	local xray = snapshot.orders.Xray
 	local wanted = if xray then xray.film else nil

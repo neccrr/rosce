@@ -13,6 +13,7 @@ local ContentIndex = require(Shared.Logic.ContentIndex)
 local Furniture = require(World.Furniture)
 local Choices = require(Shared.Content.Clinic.Choices)
 local Clinic = require(World.Clinic)
+local ClinicLayout = require(Shared.Clinic.ClinicLayout)
 local Hospital = require(World.Hospital)
 local Layout = require(Shared.Body.Layout)
 local Types = require(Shared.Types)
@@ -42,7 +43,7 @@ function WorldService.build(order: { string }, resolved: { [string]: Types.Check
 	local half = Layout.room / 2
 	areas.Reception = Hospital.hall
 	for index, room in Choices.rooms do
-		local frame = Hospital.clinicFrame(index)
+		local frame = ClinicLayout.room(index)
 		areas[room.id] = { frame = frame, half = half }
 		clinicRooms[index]:SetAttribute("Clinic", room.id)
 		clinicRooms[index]:SetAttribute("Frame", frame)
@@ -78,9 +79,9 @@ function WorldService.build(order: { string }, resolved: { [string]: Types.Check
 	root.Parent = Workspace
 
 	-- Even light indoors, without dark corners.
-	Lighting.Ambient = Color3.fromRGB(178, 182, 186)
-	Lighting.OutdoorAmbient = Color3.fromRGB(178, 182, 186)
-	Lighting.Brightness = 1.6
+	Lighting.Ambient = Color3.fromRGB(112, 116, 122)
+	Lighting.OutdoorAmbient = Color3.fromRGB(112, 116, 122)
+	Lighting.Brightness = 0.8
 	Lighting.ClockTime = 12
 
 	-- Several players can work in one room without pushing each other.

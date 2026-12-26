@@ -20,6 +20,11 @@ Remotes.names = {
 	"ClinicAction", -- (action), see HANDLERS in ShiftMachine
 	"ClinicNext", -- (), after a patient's summary
 	"ClinicLeave", -- ()
+	"TeamAsk", -- (doctor's user id), to join that shift
+	"TeamAnswer", -- (user id of who asked, accepted), from the doctor
+	"RoomClaim", -- (room id)
+	"RoomDecorate", -- (slot, item?), buys the item the first time
+	"SaveSetting", -- (name, value)
 	-- server -> client
 	"LobbyState", -- (LobbyState)
 	"GoToRoom", -- (mode, stationId, position, total)
@@ -30,6 +35,9 @@ Remotes.names = {
 	"SessionEnded", -- ()
 	"ClinicState", -- (Snapshot?, Outcome?), nil when the shift is over
 	"ClinicProfile", -- (Profile, open departments)
+	"TeamList", -- ({ Team }), shifts that can be joined
+	"TeamRequest", -- (user id, name, seconds to answer)
+	"Notice", -- (Text), a short message
 }
 
 function Remotes.create()

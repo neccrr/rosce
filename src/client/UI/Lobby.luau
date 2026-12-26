@@ -7,6 +7,7 @@ local Shared = ReplicatedStorage.Shared
 local Client = script.Parent.Parent
 local Choices = require(Shared.Content.Clinic.Choices)
 local ClinicConfig = require(Shared.Clinic.ClinicConfig)
+local Codex = require(Shared.Clinic.Codex)
 local Icons = require(Shared.UI.Icons)
 local Locale = require(Client.Controllers.Locale)
 local Make = require(script.Parent.Make)
@@ -20,10 +21,12 @@ export type Actions = {
 	choose: (key: string, value: string?) -> (), -- a field of the choice
 	startShift: () -> (),
 	toggleLanguage: () -> (),
+	open: (panel: string) -> (), -- see PanelController
 	close: () -> (),
 }
 
 -- `department` nil takes patients from every open department.
+export type Extras = { codex: { [string]: number }, teams: number }
 export type Choice = { page: "shift" | "academic", shift: string, department: string? }
 
 local SHIFT_ICONS: { [string]: string } = { Morning = "sun", Emergency = "siren", Endless = "infinity" }
@@ -129,7 +132,13 @@ local function cardGrid(parent: Instance, name: string, rows: number, order: num
 	})
 end
 
-local function shiftPage(page: Instance, departments: { string }, choice: Choice, actions: Actions)
+local function shiftPage(
+	page: Instance,
+	departments: { string },
+	choice: Choice,
+	extras: Extras,
+	actions: Actions
+)
 	local list = Make.new("Frame", {
 		Name = "ShiftPage",
 		BackgroundTransparency = 1,
@@ -197,10 +206,35 @@ local function shiftPage(page: Instance, departments: { string }, choice: Choice
 		Name = "StartShift",
 		AnchorPoint = Vector2.new(1, 1),
 		Position = UDim2.fromScale(1, 1),
-		Size = UDim2.new(0.5, 0, 0, 58),
+		Size = UDim2.new(0.34, 0, 0, 58),
 		TextSize = 22,
 		Parent = page,
 	})
+	local panels = {
+		{
+			id = "codex",
+			icon = "book",
+			text = `{Locale.get("caseBook")} {Codex.count(extras.codex)}/{#Codex.pages}`,
+		},
+		{
+			id = "teams",
+			icon = "users",
+			text = Locale.get("joinTeam") .. (if extras.teams > 0 then ` ({extras.teams})` else ""),
+		},
+		{ id = "room", icon = "door", text = Locale.get("myRoom") },
+	}
+	for index, panel in panels do
+		Make.iconButton(panel.icon, panel.text, nil, function()
+			actions.open(panel.id)
+		end, {
+			Name = "open_" .. panel.id,
+			AnchorPoint = Vector2.new(0, 1),
+			Position = UDim2.fromScale((index - 1) * 0.22, 1),
+			Size = UDim2.new(0.22, -10, 0, 58),
+			TextSize = Theme.small,
+			Parent = page,
+		})
+	end
 end
 
 local function academicPage(page: Instance, state: Types.LobbyState, actions: Actions)
@@ -257,15 +291,16 @@ end
 function Lobby.render(
 	parent: Instance,
 	state: Types.LobbyState?,
-	profile: { xp: number, coins: number }?,
+	profile: { xp: number, coins: number, codex: { [string]: number } }?,
 	departments: { string }, -- the open ones
 	choice: Choice,
+	teams: number, -- shifts that can be joined
 	actions: Actions
 )
 	local panel = Make.panel({
 		Name = "Lobby",
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
+		Position = UDim2.new(0.5, Make.shift(parent, 940), 0.5, 0),
 		Size = UDim2.new(1, -40, 1, -24),
 		Parent = parent,
 	}, {
@@ -276,7 +311,7 @@ function Lobby.render(
 	Make.text(Locale.get("appTitle"), {
 		Font = Theme.bold,
 		TextSize = Theme.title,
-		Size = UDim2.new(1, -430, 0, 40),
+		Size = UDim2.new(1, -470, 0, 40),
 		AutomaticSize = Enum.AutomaticSize.None,
 		Parent = panel,
 	})
@@ -289,7 +324,7 @@ function Lobby.render(
 	Make.text(subtitle, {
 		TextColor3 = Theme.muted,
 		Position = UDim2.fromOffset(0, 42),
-		Size = UDim2.new(1, -430, 0, 22),
+		Size = UDim2.new(1, -470, 0, 22),
 		AutomaticSize = Enum.AutomaticSize.None,
 		Parent = panel,
 	})
@@ -305,8 +340,8 @@ function Lobby.render(
 		{
 			Name = "SwitchPage",
 			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, -188, 0, 0),
-			Size = UDim2.fromOffset(230, 44),
+			Position = UDim2.new(1, -240, 0, 0),
+			Size = UDim2.fromOffset(220, 44),
 			TextSize = Theme.small,
 			TextColor3 = Theme.muted,
 			Parent = panel,
@@ -320,6 +355,20 @@ function Lobby.render(
 		TextSize = Theme.small,
 		Parent = panel,
 	})
+	local gear = Make.button("", nil, function()
+		actions.open("settings")
+	end, {
+		Name = "open_settings",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -188, 0, 0),
+		Size = UDim2.fromOffset(Theme.touch, Theme.touch),
+		Parent = panel,
+	})
+	Icons.new("settings", 22, Theme.ink, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Parent = gear,
+	})
 	Make.closeButton(panel, actions.close).Name = "Close"
 
 	if not state then
@@ -332,10 +381,10 @@ function Lobby.render(
 		TextSize = 14,
 		TextColor3 = Theme.muted,
 		AutomaticSize = Enum.AutomaticSize.None,
-		TextYAlignment = if isAcademic then Enum.TextYAlignment.Bottom else Enum.TextYAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Bottom,
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.fromScale(0, 1),
-		Size = if isAcademic then UDim2.new(1, 0, 0, FOOTER) else UDim2.new(0.5, -20, 0, 58),
+		Size = UDim2.new(1, 0, 0, FOOTER),
 		Parent = panel,
 	})
 
@@ -343,13 +392,19 @@ function Lobby.render(
 		Name = "Page",
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(0, TOP),
-		Size = UDim2.new(1, 0, 1, if isAcademic then -TOP - FOOTER - 8 else -TOP),
+		Size = UDim2.new(1, 0, 1, -TOP - FOOTER - (if isAcademic then 8 else 0)),
 		Parent = panel,
 	})
 	if isAcademic then
 		academicPage(page, state, actions)
 	else
-		shiftPage(page, departments, choice, actions)
+		shiftPage(
+			page,
+			departments,
+			choice,
+			{ codex = if profile then profile.codex else {}, teams = teams },
+			actions
+		)
 	end
 end
 

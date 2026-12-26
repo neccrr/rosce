@@ -10,10 +10,12 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Client = script.Parent
 
+local AudioController = require(Client.Controllers.AudioController)
 local Hud = require(Client.UI.Hud)
 local Lobby = require(Client.UI.Lobby)
 local Locale = require(Client.Controllers.Locale)
 local Make = require(Client.UI.Make)
+local PanelController = require(Client.Controllers.PanelController)
 local PatientController = require(Client.Controllers.PatientController)
 local Places = require(Shared.Content.Places) :: any
 local Remotes = require(Shared.Remotes)
@@ -169,6 +171,7 @@ local function toggleLanguage()
 		showPoints(view)
 	end
 	render()
+	PanelController.refresh()
 end
 
 -- The first press asks for confirmation; a second press within a few seconds acts.
@@ -320,26 +323,35 @@ function render()
 			},
 		})
 	else
-		Lobby.render(root, lobbyState, ShiftController.profile(), ShiftController.departments(), menuChoice, {
-			practice = function(station)
-				send("StartSession", "Practice", station)
-			end,
-			exam = function()
-				send("StartSession", "Exam")
-			end,
-			choose = function(key, value)
-				(menuChoice :: any)[key] = value
-				render()
-			end,
-			startShift = function()
-				send("ClinicStart", menuChoice.shift, menuChoice.department)
-			end,
-			toggleLanguage = toggleLanguage,
-			close = function()
-				screen = "walk"
-				render()
-			end,
-		})
+		Lobby.render(
+			root,
+			lobbyState,
+			ShiftController.profile(),
+			ShiftController.departments(),
+			menuChoice,
+			PanelController.teamCount(),
+			{
+				practice = function(station)
+					send("StartSession", "Practice", station)
+				end,
+				exam = function()
+					send("StartSession", "Exam")
+				end,
+				choose = function(key, value)
+					(menuChoice :: any)[key] = value
+					render()
+				end,
+				startShift = function()
+					send("ClinicStart", menuChoice.shift, menuChoice.department)
+				end,
+				toggleLanguage = toggleLanguage,
+				open = PanelController.open,
+				close = function()
+					screen = "walk"
+					render()
+				end,
+			}
+		)
 	end
 	updatePrompts()
 end
@@ -587,7 +599,13 @@ end)
 Players.LocalPlayer.CharacterAdded:Connect(SelfController.clear)
 
 RoomController.connect(onUse, onPlace)
-ShiftController.start(toggleLanguage, function(active)
+AudioController.start()
+PanelController.start(toggleLanguage, function()
+	if screen == "menu" then
+		render()
+	end
+end)
+ShiftController.start(function(active)
 	screen = if active then "shift" else "menu"
 	render()
 end, function()

@@ -6,6 +6,10 @@
 -- Within "patient" the stage is never stored: it is the first stage in STAGES that this
 -- patient needs and has not completed. What the doctor may do depends on that stage and
 -- on the room, but the order of questions, tests and treatment is the doctor's choice.
+--
+-- A team shares one shift. The first member is the doctor, who decides the treatment;
+-- the others are nurses and can do everything else. Each member wears their own
+-- protective equipment, so the stage can differ between members.
 
 local Shared = script.Parent.Parent
 local CaseGenerator = require(script.Parent.CaseGenerator)
@@ -26,14 +30,23 @@ export type Treatment = {
 	steps: { string }?,
 }
 
+-- One member's protective equipment.
+export type Gear = {
+	worn: { string },
+	washed: boolean, -- hands are clean since the last glove or mask
+	protected: boolean,
+	used: boolean, -- has worn something for this patient
+	slips: number,
+}
+
 type Patient = {
 	case: CaseGenerator.Case,
 	endsAt: number?,
 	called: boolean,
-	protected: boolean,
-	washed: boolean, -- hands are clean since the last glove or mask
-	worn: { string },
-	slips: number,
+	gear: { [number]: Gear }, -- for each member
+	helpers: { [number]: boolean }, -- members who did something for this patient
+	heading: string?, -- the test the patient was called to
+	deconBy: number?, -- when the rest of the team has to be out of their equipment
 	asked: { string },
 	orders: { [string]: OrderState },
 	treatment: Treatment?,
@@ -54,6 +67,7 @@ export type PatientCard = {
 	xp: number,
 	coins: number,
 	streak: number,
+	helpers: { number }, -- who gets the reward
 }
 
 export type Report = {
@@ -88,6 +102,8 @@ export type OrderView = {
 	}?,
 }
 
+export type TeamMember = { id: number, name: string, role: string } -- Doctor | Nurse
+
 -- `order` is the test to do next, if that is the goal.
 export type Goal = { key: string, place: string, order: string? }
 
@@ -100,6 +116,9 @@ export type Snapshot = {
 	streak: number,
 	xp: number,
 	room: string,
+	role: string, -- of this member
+	team: { TeamMember }, -- the names are filled in by ShiftService
+	waiting: boolean, -- this member is ready to go on, and the others are not yet
 	-- Only while there is a patient:
 	stage: string?,
 	stagePosition: number?,
@@ -107,6 +126,7 @@ export type Snapshot = {
 	goal: Goal?,
 	endsAt: number?,
 	patient: {
+		id: string,
 		name: string,
 		age: number,
 		sex: string,
@@ -131,6 +151,11 @@ export type Snapshot = {
 export type Outcome = { ok: boolean, message: Text? }
 
 export type Machine = {
+	id: string, -- makes the patients' ids unique
+	members: { number }, -- the first one is the doctor
+	ready: { [number]: boolean }, -- who has read the summary
+	readyBy: number?,
+	earned: { [number]: { xp: number, coins: number } },
 	shift: ClinicConfig.Shift,
 	departments: { string },
 	room: string,
@@ -150,8 +175,15 @@ export type Machine = {
 
 local AVOID_RECENT = 2
 local AVOID_NAMES = 5
+local SOLO = 1 -- the member when nobody is named
 
 local MESSAGES: { [string]: Text } = {
+	calling = { ID = "Pasien dipanggil ke sini.", EN = "The patient is on the way here." },
+	walking = { ID = "Pasien masih berjalan ke sini.", EN = "The patient is still walking here." },
+	doctorOnly = {
+		ID = "Dokter tim yang memutuskan terapi.",
+		EN = "The team's doctor decides the treatment.",
+	},
 	notNow = { ID = "Belum bisa dilakukan sekarang.", EN = "You cannot do that yet." },
 	wrongRoom = { ID = "Kamu harus di ruang yang tepat.", EN = "You need to be in the right room." },
 	needsGear = {
@@ -198,7 +230,7 @@ local MESSAGES: { [string]: Text } = {
 
 local ShiftMachine = {}
 
-local function has(list: { string }, value: string): boolean
+local function has<T>(list: { T }, value: T): boolean
 	return table.find(list, value) ~= nil
 end
 
@@ -211,7 +243,7 @@ local function anyOrder(patient: Patient, status: string?): boolean
 	return false
 end
 
-type Stage = { id: string, needed: (Patient) -> boolean, complete: (Patient) -> boolean }
+type Stage = { id: string, needed: (Patient) -> boolean, complete: (Patient, Gear) -> boolean }
 
 local function always(): boolean
 	return true
@@ -234,8 +266,8 @@ local STAGES: { Stage } = {
 	{
 		id = "Protection",
 		needed = isAirborne,
-		complete = function(patient)
-			return patient.protected
+		complete = function(patient, gear)
+			return gear.protected or isTreated(patient)
 		end,
 	},
 	{
@@ -261,21 +293,26 @@ local STAGES: { Stage } = {
 	{
 		id = "Decontamination",
 		needed = isAirborne,
-		complete = function(patient)
-			return isTreated(patient) and #patient.worn == 0 and patient.washed
+		complete = function(patient, gear)
+			return isTreated(patient) and (not gear.used or (#gear.worn == 0 and gear.washed))
 		end,
 	},
 }
 
--- The stages this patient needs, and the position of the current one. The position is
--- one past the end when everything is done.
-local function stagesOf(patient: Patient): ({ string }, number)
+local function newGear(): Gear
+	return { worn = {}, washed = false, protected = false, used = false, slips = 0 }
+end
+
+-- The stages this patient needs, and the position of the current one for a member. The
+-- position is one past the end when everything is done.
+local function stagesOf(patient: Patient, member: number): ({ string }, number)
 	local list = {}
 	local position: number? = nil
+	local gear = patient.gear[member] or newGear()
 	for _, stage in STAGES do
 		if stage.needed(patient) then
 			table.insert(list, stage.id)
-			if not position and not stage.complete(patient) then
+			if not position and not stage.complete(patient, gear) then
 				position = #list
 			end
 		end
@@ -295,14 +332,18 @@ local function newPatient(self: Machine, now: number)
 	end
 	self.number += 1
 	self.phase = "patient"
+	self.ready = {}
+	self.readyBy = nil
+	local gear = {}
+	for _, member in self.members do
+		gear[member] = newGear()
+	end
 	self.patient = {
 		case = case,
 		endsAt = if self.shift.patience then now + self.shift.patience else nil,
 		called = false,
-		protected = false,
-		washed = false,
-		worn = {},
-		slips = 0,
+		gear = gear,
+		helpers = {},
 		asked = {},
 		orders = {},
 		treatment = nil,
@@ -324,9 +365,16 @@ function ShiftMachine.new(
 	room: string,
 	generator: CaseGenerator.Generator,
 	now: number,
-	departments: { string }
+	departments: { string },
+	doctor: number?,
+	id: string?
 ): Machine
+	local first = doctor or SOLO
 	local self: Machine = {
+		id = id or "shift",
+		members = { first },
+		ready = {},
+		earned = { [first] = { xp = 0, coins = 0 } },
 		shift = shift,
 		departments = departments,
 		room = room,
@@ -448,12 +496,17 @@ local function score(patient: Patient): ({ Row }, boolean, boolean, { Text })
 	end
 
 	if condition.airborne then
-		local done = patient.protected
-		row(
-			"protection",
-			if done then points.protection - patient.slips * points.protectionSlip else 0,
-			points.protection
-		)
+		-- The average of everyone who put something on.
+		local sum, count = 0, 0
+		for _, gear in patient.gear do
+			if gear.used then
+				count += 1
+				if gear.protected then
+					sum += math.max(0, points.protection - gear.slips * points.protectionSlip)
+				end
+			end
+		end
+		row("protection", if count > 0 then sum / count else 0, points.protection)
 	end
 
 	local askedKeys = 0
@@ -559,9 +612,23 @@ local function finishPatient(self: Machine, lost: boolean)
 	if rightOrders and not lost then
 		xp += reward.rightOrders
 	end
+	-- Only those who helped are paid, and a real team earns more.
+	local helpers = {}
+	for _, member in self.members do
+		if self.patient.helpers[member] then
+			table.insert(helpers, member)
+		end
+	end
+	if #helpers > 1 then
+		xp = math.floor(xp * (1 + ClinicConfig.teamBonus) + 0.5)
+	end
 	local coins = math.floor(xp * reward.coinsPerXp + 0.5)
 	self.xp += xp
 	self.coins += coins
+	for _, member in helpers do
+		self.earned[member].xp += xp
+		self.earned[member].coins += coins
+	end
 	table.insert(self.cards, {
 		name = case.name,
 		condition = case.condition.id,
@@ -575,8 +642,9 @@ local function finishPatient(self: Machine, lost: boolean)
 		xp = xp,
 		coins = coins,
 		streak = self.streak,
+		helpers = helpers,
 	})
-	self.patient.worn = {}
+	table.clear(self.patient.gear)
 	self.phase = "summary"
 end
 
@@ -649,8 +717,8 @@ local function no(key: string): Outcome
 end
 
 -- A wrong turn with the protective equipment: turned down, and it costs points.
-local function slip(patient: Patient, key: string): Outcome
-	patient.slips += 1
+local function slip(patient: Patient, gear: Gear, key: string): Outcome
+	gear.slips += 1
 	if not table.find(patient.notes, MESSAGES[key]) then
 		table.insert(patient.notes, MESSAGES[key])
 	end
@@ -673,7 +741,8 @@ end
 type Handler = {
 	stages: { string },
 	place: (Machine, any) -> string?, -- nil: no such thing, so the request is ignored
-	run: (Machine, Patient, any, number) -> Outcome,
+	run: (Machine, Patient, any, number, Gear) -> Outcome,
+	doctorOnly: boolean?,
 }
 
 local WITH_PATIENT = { "Anamnesis", "Workup", "Treatment" }
@@ -738,11 +807,11 @@ local HANDLERS: { [string]: Handler } = {
 	Wash = {
 		stages = GEARING,
 		place = decon,
-		run = function(_, patient)
-			if patient.treatment and #patient.worn > 0 then
-				return slip(patient, "washLast")
+		run = function(_, patient, _, _, gear)
+			if patient.treatment and #gear.worn > 0 then
+				return slip(patient, gear, "washLast")
 			end
-			patient.washed = true
+			gear.washed = true
 			return yes()
 		end,
 	},
@@ -751,18 +820,19 @@ local HANDLERS: { [string]: Handler } = {
 		place = function(_, action)
 			return if has(ClinicConfig.donning, action.item) then "Decon" else nil
 		end,
-		run = function(_, patient, action)
-			if not patient.washed then
-				return slip(patient, "washFirst")
-			elseif has(patient.worn, action.item) then
+		run = function(_, patient, action, _, gear)
+			if not gear.washed then
+				return slip(patient, gear, "washFirst")
+			elseif has(gear.worn, action.item) then
 				return yes()
-			elseif ClinicConfig.donning[#patient.worn + 1] ~= action.item then
-				return slip(patient, "donOrder")
+			elseif ClinicConfig.donning[#gear.worn + 1] ~= action.item then
+				return slip(patient, gear, "donOrder")
 			end
-			table.insert(patient.worn, action.item)
-			if #patient.worn == #ClinicConfig.donning then
-				patient.protected = true
-				patient.washed = false -- the gloves have to come off before the next wash
+			table.insert(gear.worn, action.item)
+			gear.used = true
+			if #gear.worn == #ClinicConfig.donning then
+				gear.protected = true
+				gear.washed = false -- the gloves have to come off before the next wash
 			end
 			return yes()
 		end,
@@ -772,16 +842,16 @@ local HANDLERS: { [string]: Handler } = {
 		place = function(_, action)
 			return if has(ClinicConfig.doffing, action.item) then "Decon" else nil
 		end,
-		run = function(_, patient, action)
-			local index = table.find(patient.worn, action.item)
+		run = function(_, patient, action, _, gear)
+			local index = table.find(gear.worn, action.item)
 			if not index then
 				return yes()
 			end
-			local position = #ClinicConfig.doffing - #patient.worn + 1
+			local position = #ClinicConfig.doffing - #gear.worn + 1
 			if ClinicConfig.doffing[position] ~= action.item then
-				return slip(patient, "doffOrder")
+				return slip(patient, gear, "doffOrder")
 			end
-			table.remove(patient.worn, index)
+			table.remove(gear.worn, index)
 			return yes()
 		end,
 	},
@@ -839,6 +909,7 @@ local HANDLERS: { [string]: Handler } = {
 	},
 	Treat = {
 		stages = WITH_PATIENT,
+		doctorOnly = true,
 		place = consult,
 		run = function(_, patient, action)
 			if anyOrder(patient, "ordered") or anyOrder(patient, "processing") then
@@ -879,33 +950,118 @@ function ShiftMachine.placeFor(self: Machine, action: any): string?
 	return if handler then handler.place(self, action) else nil
 end
 
--- Does one action for a player who is in the right place, or says why not.
-function ShiftMachine.act(self: Machine, action: any, isThere: boolean, now: number): Outcome
+-- The test that the patient goes to next.
+local function nextTest(patient: Patient): string?
+	local function isOpen(id: string?): boolean
+		local order = if id then patient.orders[id] else nil
+		return order ~= nil and order.status == "ordered"
+	end
+	if isOpen(patient.heading) then
+		return patient.heading
+	end
+	for _, order in Choices.orders do
+		if isOpen(order.id) then
+			return order.id
+		end
+	end
+	return nil
+end
+
+-- The room the patient belongs in now, and the spot there: the room itself, or the test.
+local function whereIs(self: Machine): (string, string)
+	local patient = self.patient
+	if not patient.called then
+		return "Reception", "Reception"
+	end
+	local test = nextTest(patient)
+	-- The patient goes along to every test except those on a sample.
+	if test and not isSample(test) then
+		local isScan = test == "Exam" and patient.case.condition.scan ~= nil
+		return roomFor(self, entry(Choices.orders, test)), if isScan then "Ct" else test
+	end
+	return self.room, self.room
+end
+
+-- For an action with the patient: nil if the patient is there, or why not.
+local function patientMissing(self: Machine, action: any, hasArrived: boolean): Outcome?
+	local patient = self.patient
+	if action.type == "Examine" and not isSample(action.order) then
+		local order = patient.orders[action.order]
+		if order and order.status == "ordered" and nextTest(patient) ~= action.order then
+			patient.heading = action.order
+			return no("calling")
+		end
+		return if hasArrived then nil else no("walking")
+	elseif action.type == "Ask" and not hasArrived and whereIs(self) == self.room then
+		return no("walking")
+	end
+	return nil
+end
+
+-- Whether everybody is done with this patient.
+local function isFinished(self: Machine): boolean
+	if not self.patient.treatment then
+		return false
+	end
+	for _, member in self.members do
+		local list, position = stagesOf(self.patient, member)
+		if position <= #list then
+			return false
+		end
+	end
+	return true
+end
+
+-- Does one action for a member who is in the right place, or says why not. `hasArrived`
+-- tells whether the patient has reached the place they were sent to.
+function ShiftMachine.act(
+	self: Machine,
+	action: any,
+	isThere: boolean,
+	now: number,
+	member: number?,
+	hasArrived: boolean?
+): Outcome
+	local who = member or SOLO
 	if not ShiftMachine.placeFor(self, action) or self.phase ~= "patient" then
 		return { ok = false }
 	end
 	local handler = HANDLERS[action.type]
 	local patient = self.patient
-	local stages, position = stagesOf(patient)
+	local gear = patient.gear[who]
+	local stages, position = stagesOf(patient, who)
 	local stage = stages[position]
-	if not has(handler.stages, stage) then
+	if not gear or position > #stages then
+		return no("notNow")
+	elseif not has(handler.stages, stage) then
 		return no(if stage == "Protection" then "needsGear" else "notNow")
 	elseif not isThere then
 		return no("wrongRoom")
+	elseif handler.doctorOnly and self.members[1] ~= who then
+		return no("doctorOnly")
 	end
-	local outcome = handler.run(self, patient, action, now)
-	local list, following = stagesOf(patient)
-	if following > #list then
+	local missing = patientMissing(self, action, hasArrived ~= false)
+	if missing then
+		return missing
+	end
+	local outcome = handler.run(self, patient, action, now, gear)
+	if outcome.ok then
+		patient.helpers[who] = true
+	end
+	if isFinished(self) then
 		finishPatient(self, false)
+	elseif patient.treatment and not patient.deconBy then
+		local list, following = stagesOf(patient, who)
+		if following > #list then
+			patient.deconBy = now + ClinicConfig.teamWait
+		end
 	end
 	return outcome
 end
 
--- Goes on after a patient's summary: to the next patient or to the report.
-function ShiftMachine.advance(self: Machine, now: number)
-	if self.phase ~= "summary" then
-		return
-	elseif isLastPatient(self) then
+-- To the next patient or to the report.
+local function goOn(self: Machine, now: number)
+	if isLastPatient(self) then
 		self.phase = "report"
 		self.report = makeReport(self)
 	else
@@ -913,12 +1069,77 @@ function ShiftMachine.advance(self: Machine, now: number)
 	end
 end
 
+local function everyoneReady(self: Machine): boolean
+	for _, member in self.members do
+		if not self.ready[member] then
+			return false
+		end
+	end
+	return true
+end
+
+-- A member has read the summary. The shift goes on when all have, or a little later.
+function ShiftMachine.advance(self: Machine, now: number, member: number?)
+	if self.phase ~= "summary" then
+		return
+	end
+	self.ready[member or SOLO] = true
+	if everyoneReady(self) then
+		goOn(self, now)
+	elseif not self.readyBy then
+		self.readyBy = now + ClinicConfig.teamWait
+	end
+end
+
+-- Members ---------------------------------------------------------------------
+
+function ShiftMachine.canJoin(self: Machine): boolean
+	return self.phase ~= "report" and #self.members < ClinicConfig.teamMax
+end
+
+function ShiftMachine.join(self: Machine, member: number): boolean
+	if has(self.members, member) or not ShiftMachine.canJoin(self) then
+		return false
+	end
+	table.insert(self.members, member)
+	self.earned[member] = { xp = 0, coins = 0 }
+	if self.phase == "patient" then
+		self.patient.gear[member] = newGear()
+	end
+	return true
+end
+
+-- The next member becomes the doctor when the doctor leaves. Returns how many are left.
+function ShiftMachine.leave(self: Machine, member: number, now: number): number
+	local index = table.find(self.members, member)
+	if index then
+		table.remove(self.members, index)
+		self.patient.gear[member] = nil
+		self.ready[member] = nil
+	end
+	if #self.members > 0 then
+		if self.phase == "patient" and isFinished(self) then
+			finishPatient(self, false)
+		elseif self.phase == "summary" and next(self.ready) and everyoneReady(self) then
+			goOn(self, now)
+		end
+	end
+	return #self.members
+end
+
 -- Lets time pass. Returns true if something changed.
 function ShiftMachine.tick(self: Machine, now: number): boolean
-	if self.phase ~= "patient" then
+	if self.phase == "summary" and self.readyBy and now >= self.readyBy then
+		goOn(self, now)
+		return true
+	elseif self.phase ~= "patient" then
 		return false
 	end
 	local patient = self.patient
+	if patient.deconBy and now >= patient.deconBy then
+		finishPatient(self, false)
+		return true
+	end
 	if patient.endsAt and now >= patient.endsAt and not patient.treatment then
 		finishPatient(self, true)
 		return true
@@ -945,11 +1166,13 @@ local function goalOf(self: Machine, stage: string): Goal
 	elseif stage == "Decontamination" then
 		return { key = "goalDecon", place = "Decon" }
 	elseif stage == "Workup" then
-		for _, order in Choices.orders do
-			local state = patient.orders[order.id]
-			if state and state.status == "ordered" then
-				return { key = "goalExamine", place = roomFor(self, order), order = order.id }
-			end
+		local test = nextTest(patient)
+		if test then
+			return {
+				key = "goalExamine",
+				place = roomFor(self, entry(Choices.orders, test)),
+				order = test,
+			}
 		end
 		if anyOrder(patient, "processing") then
 			return { key = "goalWait", place = self.room }
@@ -1009,8 +1232,25 @@ local function orderViews(self: Machine): { [string]: OrderView }
 	return views
 end
 
-function ShiftMachine.snapshot(self: Machine): Snapshot
+-- The card or report with this member's own reward.
+local function withReward(self: Machine, card: PatientCard, member: number): PatientCard
+	if table.find(card.helpers, member) then
+		return card
+	end
+	local copy = table.clone(card)
+	copy.xp, copy.coins = 0, 0
+	return copy
+end
+
+-- What a member may see.
+function ShiftMachine.snapshot(self: Machine, member: number?): Snapshot
+	local who = member or SOLO
 	local shift = self.shift
+	local gear = self.patient.gear[who] or newGear()
+	local team = {}
+	for index, id in self.members do
+		table.insert(team, { id = id, name = "", role = if index == 1 then "Doctor" else "Nurse" })
+	end
 	local view: Snapshot = {
 		phase = self.phase,
 		shift = shift.id,
@@ -1020,36 +1260,40 @@ function ShiftMachine.snapshot(self: Machine): Snapshot
 		streak = self.streak,
 		xp = self.xp,
 		room = self.room,
-		worn = table.clone(self.patient.worn),
+		role = if self.members[1] == who then "Doctor" else "Nurse",
+		team = team,
+		waiting = self.phase == "summary" and self.ready[who] == true,
+		worn = table.clone(gear.worn),
 		answers = {},
 		orders = {},
 	}
 	if self.phase == "summary" then
-		view.card = self.cards[#self.cards]
+		view.card = withReward(self, self.cards[#self.cards], who)
 	elseif self.phase == "report" then
-		view.report = self.report
+		local report = table.clone(self.report :: Report)
+		local earned = self.earned[who]
+		report.xp, report.coins = earned.xp, earned.coins
+		view.report = report
 	else
 		local patient = self.patient
 		local case = patient.case
-		local stages, position = stagesOf(patient)
-		local stage = stages[position]
-		local goal = goalOf(self, stage)
+		local stages, position = stagesOf(patient, who)
+		-- Someone can be done while others are still taking off their equipment.
+		local isDone = position > #stages
+		local stage = if isDone then "Team" else stages[position]
+		position = math.min(position, #stages)
+		local goal: Goal = if isDone then { key = "goalTeam", place = self.room } else goalOf(self, stage)
 		for _, question in patient.asked do
 			view.answers[question] = case.answers[question]
 		end
-		-- The patient goes along to every test except those on a sample.
-		local at = if not patient.called then "Reception" else self.room
-		local spot = at
-		local test = goal.order
-		if test and not isSample(test) then
-			at, spot = goal.place, if case.condition.scan and test == "Exam" then "Ct" else test
-		end
+		local at, spot = whereIs(self)
 		view.stage = stage
 		view.stagePosition = position
 		view.stages = stages
 		view.goal = goal
 		view.endsAt = if patient.treatment then nil else patient.endsAt
 		view.patient = {
+			id = `{self.id}:{self.number}`,
 			name = case.name,
 			age = case.age,
 			sex = case.sex,
@@ -1063,7 +1307,7 @@ function ShiftMachine.snapshot(self: Machine): Snapshot
 		}
 		view.orders = orderViews(self)
 		view.treated = patient.treatment ~= nil
-		view.washed = patient.washed
+		view.washed = gear.washed
 	end
 	return view
 end

@@ -7,6 +7,12 @@ return function(test, equal)
 	local Clinic = harness.Shared.Clinic
 	local ClinicConfig = context.require(Clinic.ClinicConfig)
 	local CaseGenerator = context.require(Clinic.CaseGenerator)
+	local ClinicLayout = context.require(Clinic.ClinicLayout)
+	local Codex = context.require(Clinic.Codex)
+	local Decor = context.require(harness.Shared.Content.Decor)
+	local Layout = context.require(harness.Shared.Body.Layout)
+	local PatientRoutes = context.require(Clinic.PatientRoutes)
+	local Sounds = context.require(harness.Shared.UI.Sounds)
 	local Dosing = context.require(Clinic.Dosing)
 	local Progress = context.require(Clinic.Progress)
 	local ShiftMachine = context.require(Clinic.ShiftMachine)
@@ -351,7 +357,7 @@ return function(test, equal)
 		must(machine, { type = "Wash" })
 		equal(act(machine, { type = "Equip", item = "Gloves" }).ok, false)
 		equal(act(machine, { type = "Equip", item = "Gloves" }).ok, false)
-		equal(#machine.patient.worn, 0)
+		equal(#ShiftMachine.snapshot(machine).worn, 0)
 		protect(machine)
 		examine(machine, { "Vitals" })
 		must(machine, treatment(machine))
@@ -418,6 +424,9 @@ return function(test, equal)
 			equal(shown.goal.place, shown.orders.Exam.room)
 			places[id] = `{shown.goal.place} {shown.patient.at} {shown.patient.spot}`
 			must(machine, { type = "Order", order = "Ecg" })
+			-- The patient is still at the other test, so asking for this one calls them over.
+			equal(act(machine, { type = "Examine", order = "Ecg" }).ok, false)
+			equal(ShiftMachine.snapshot(machine).patient.spot, "Ecg")
 			must(machine, { type = "Examine", order = "Ecg" })
 			assert(ShiftMachine.snapshot(machine).orders.Ecg.rhythm, "rhythm")
 		end
@@ -561,6 +570,190 @@ return function(test, equal)
 		end
 		equal(endless.phase, "report")
 		equal(endless.report.grade, "C")
+	end)
+
+	test("nothing is asked or examined while the patient is still walking", function()
+		local machine = shiftWith("reflux")
+		must(machine, { type = "Call" })
+		local question = { type = "Ask", question = "pain" }
+		equal(ShiftMachine.act(machine, question, true, 0, nil, false).ok, false)
+		must(machine, question)
+		must(machine, { type = "Order", order = "Vitals" })
+		local test_ = { type = "Examine", order = "Vitals" }
+		equal(ShiftMachine.act(machine, test_, true, 0, nil, false).ok, false)
+		must(machine, test_)
+	end)
+
+	test("a team shares the patient, only the doctor treats, and helpers earn 20% more", function()
+		local machine = shiftWith("reflux")
+		local DOCTOR, NURSE, IDLE = 1, 2, 3
+		local function by(member, action)
+			return ShiftMachine.act(machine, action, true, 0, member, true)
+		end
+		equal(ShiftMachine.join(machine, NURSE), true)
+		equal(ShiftMachine.join(machine, NURSE), false)
+		equal(ShiftMachine.join(machine, IDLE), true)
+		equal(ShiftMachine.join(machine, 4), true)
+		equal(ShiftMachine.join(machine, 5), false) -- full
+		equal(ShiftMachine.leave(machine, 4, 0), 3)
+		equal(ShiftMachine.snapshot(machine, NURSE).role, "Nurse")
+		equal(by(5, { type = "Call" }).ok, false) -- not a member
+		equal(by(NURSE, { type = "Call" }).ok, true)
+		local condition = machine.patient.case.condition
+		for _, question in condition.key do
+			equal(by(NURSE, { type = "Ask", question = question }).ok, true)
+		end
+		for _, order in condition.needs do
+			equal(by(NURSE, { type = "Order", order = order }).ok, true)
+			equal(by(NURSE, { type = "Examine", order = order }).ok, true)
+		end
+		ShiftMachine.tick(machine, ClinicConfig.labSeconds)
+		local decision = treatment(machine)
+		equal(by(NURSE, decision).ok, false)
+		equal(by(DOCTOR, decision).ok, true)
+		local alone = 135 + 5
+		equal(ShiftMachine.snapshot(machine, DOCTOR).card.xp, alone * 1.2)
+		equal(ShiftMachine.snapshot(machine, NURSE).card.xp, alone * 1.2)
+		equal(ShiftMachine.snapshot(machine, IDLE).card.xp, 0)
+		equal(machine.earned[IDLE].coins, 0)
+
+		-- The next patient comes when everyone is ready, or a little later.
+		ShiftMachine.advance(machine, 10, DOCTOR)
+		equal(ShiftMachine.snapshot(machine, DOCTOR).waiting, true)
+		equal(ShiftMachine.snapshot(machine, NURSE).waiting, false)
+		equal(ShiftMachine.tick(machine, 10 + ClinicConfig.teamWait - 1), false)
+		equal(ShiftMachine.tick(machine, 10 + ClinicConfig.teamWait), true)
+		equal(machine.number, 2)
+
+		-- The nurse becomes the doctor when the doctor leaves.
+		equal(ShiftMachine.leave(machine, DOCTOR, 50), 2)
+		equal(ShiftMachine.snapshot(machine, NURSE).role, "Doctor")
+	end)
+
+	test("in a team everyone wears their own equipment and takes it off again", function()
+		local machine = shiftWith("tb_adult")
+		ShiftMachine.join(machine, 2)
+		must(machine, { type = "Call" })
+		protect(machine)
+		equal(ShiftMachine.snapshot(machine, 1).stage, "Anamnesis")
+		equal(ShiftMachine.snapshot(machine, 2).stage, "Protection")
+		local function second(action, now)
+			equal(ShiftMachine.act(machine, action, true, now or 0, 2, true).ok, true, action.type)
+		end
+		second({ type = "Wash" })
+		for _, item in ClinicConfig.donning do
+			second({ type = "Equip", item = item })
+		end
+		examine(machine, { "Vitals" })
+		must(machine, treatment(machine))
+		for _, item in ClinicConfig.doffing do
+			must(machine, { type = "Remove", item = item })
+		end
+		must(machine, { type = "Wash" }, 5)
+		equal(machine.phase, "patient")
+		equal(ShiftMachine.snapshot(machine, 1).stage, "Team")
+		equal(ShiftMachine.snapshot(machine, 2).stage, "Decontamination")
+		equal(ShiftMachine.tick(machine, 5 + ClinicConfig.teamWait), true)
+		equal(machine.phase, "summary")
+	end)
+
+	test("patients walk through doors, never through walls, also when called back halfway", function()
+		-- Rooms have walls at the corridor side with a door in the middle, and side walls.
+		local half = Layout.room / 2
+		local function crossesWall(a, b)
+			for index in Choices.rooms do
+				local frame = ClinicLayout.room(index)
+				local from, to = frame:PointToObjectSpace(a), frame:PointToObjectSpace(b)
+				local function cuts(axis, wall, other, free)
+					local start, finish = from[axis] - wall, to[axis] - wall
+					if start * finish >= 0 then
+						return false
+					end
+					local share = start / (start - finish)
+					local place = from[other] + (to[other] - from[other]) * share
+					return math.abs(place) < half[other] and not (free and math.abs(place) < free)
+				end
+				if
+					cuts("Z", -half.Z, "X", Layout.doorWidth / 2 - 0.8)
+					or cuts("Z", half.Z, "X")
+					or cuts("X", half.X, "Z")
+					or cuts("X", -half.X, "Z")
+				then
+					return true
+				end
+			end
+			return false
+		end
+		local goals =
+			{ { place = "Reception", spot = "", turn = 1 }, { place = "Reception", spot = "", turn = 12 } }
+		for _, room in ClinicConfig.consultRooms do
+			table.insert(goals, { place = room, spot = "Consult", turn = 1 })
+			table.insert(goals, { place = room, spot = "Exam", turn = 1 })
+		end
+		for spot, place in
+			{ Xray = "Radiology", Ct = "Radiology", Vitals = "Vitals", Ecg = "Vitals", Glucose = "Vitals" }
+		do
+			for turn = 1, 3 do
+				table.insert(goals, { place = place, spot = spot, turn = turn })
+			end
+		end
+		table.insert(goals, { place = "Exit", spot = "", turn = 1 })
+		for _ = 1, 60 do
+			local now = 0
+			local plan = PatientRoutes.enter(goals[math.random(#goals)], now)
+			for _ = 1, 6 do
+				local route = plan.route
+				for index = 1, #route.points - 1 do
+					local a, b = route.points[index], route.points[index + 1]
+					assert(not crossesWall(a, b), `{a} to {b}`)
+				end
+				-- Sent over as text, it is still the same route.
+				local points = PatientRoutes.decode(PatientRoutes.encode(route.points))
+				equal(#points, #route.points)
+				local duration = PatientRoutes.duration(route)
+				equal(PatientRoutes.at(route, now + duration + 0.01).arrived, true)
+				local before = PatientRoutes.at(route, now).surface.Position
+				local after = PatientRoutes.at(route, now + 0.05).surface.Position
+				assert((after - before).Magnitude < 1.5, "no jump at the start")
+				now += duration * math.random() * 1.3
+				local here = PatientRoutes.at(route, now).surface.Position
+				plan = PatientRoutes.turn(plan, goals[math.random(#goals)], now)
+				local there = PatientRoutes.at(plan.route, now).surface.Position
+				assert((here - there).Magnitude < 0.6, `jumps from {here} to {there}`)
+			end
+		end
+	end)
+
+	test("the case book has 28 pages, and one correct patient opens one", function()
+		equal(#Codex.pages, 28)
+		equal(Codex.count({}), 0)
+		equal(Codex.count({ ankle_sprain = 80 }), 1)
+		equal(Codex.count({ ankle_sprain = 80, ankle_fracture = 95 }), 1)
+		for _, page in Codex.pages do
+			if page.id == "ankle" then
+				equal(Codex.best(page, { ankle_sprain = 80, ankle_fracture = 95 }), 95)
+				equal(#page.conditions, 2)
+			end
+		end
+	end)
+
+	test("every decoration has its own id, a price and a picture, and every sound a switch", function()
+		local seen = {}
+		for _, slot in Decor.slots do
+			assert(Icons.registry[slot.icon], slot.icon)
+			for _, item in slot.items do
+				equal(seen[item.id], nil, item.id)
+				seen[item.id] = true
+				assert(item.price > 0 and #item.pieces > 0, item.id)
+			end
+		end
+		local groups = {}
+		for _, group in Sounds.groups do
+			groups[group.id] = true
+		end
+		for name, sound in Sounds.sounds do
+			assert(groups[sound.group], name)
+		end
 	end)
 
 	test("ranks go up with experience", function()

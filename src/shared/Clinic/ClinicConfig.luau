@@ -36,12 +36,29 @@ return {
 	-- In Studio every department is open, so all of them can be tried.
 	openAllInStudio = true,
 
-	-- The rooms patients are seen in. Each new shift takes the quietest one.
-	consultRooms = { "Consult1", "Consult2" },
+	-- The rooms patients are seen in. A player can claim one of them.
+	consultRooms = {
+		"Consult1",
+		"Consult2",
+		"Consult3",
+		"Consult4",
+		"Consult5",
+		"Consult6",
+		"Consult7",
+		"Consult8",
+	},
 
 	-- Put on in this order, taken off in `doffing` order.
 	donning = { "N95", "FaceShield", "Gloves" },
 	doffing = { "Gloves", "FaceShield", "N95" },
+
+	patientSpeed = 14, -- studs a second; a player walks 16
+
+	-- Teams: the doctor who started the shift, and up to three nurses.
+	teamMax = 4,
+	teamBonus = 0.2, -- more XP and coins when at least two people helped a patient
+	teamRequestSeconds = 20, -- to answer someone who wants to join
+	teamWait = 30, -- seconds the others get to take off their equipment or read the summary
 
 	minQuestions = 3,
 	labSeconds = 5,

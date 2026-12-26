@@ -4,6 +4,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
+local ClinicConfig = require(Shared.Clinic.ClinicConfig)
 local Locale = require(script.Parent.Parent.Controllers.Locale)
 local Make = require(script.Parent.Make)
 local ShiftMachine = require(Shared.Clinic.ShiftMachine)
@@ -108,8 +109,8 @@ local function header(window: Instance, text: string)
 	Make.text(text, { Font = Theme.bold, TextSize = 26, Parent = window })
 end
 
-local function goOn(window: Instance, key: string, onActivated: () -> ())
-	Make.button(Locale.get(key), "primary", onActivated, {
+local function goOn(window: Instance, key: string, onActivated: (() -> ())?)
+	Make.button(Locale.get(key), if onActivated then "primary" else nil, onActivated, {
 		Name = "GoOn",
 		AnchorPoint = Vector2.new(1, 1),
 		Position = UDim2.fromScale(1, 1),
@@ -122,6 +123,7 @@ function ShiftResults.renderCard(
 	parent: Instance,
 	card: ShiftMachine.PatientCard,
 	onNext: () -> (),
+	waiting: boolean, -- for the rest of the team
 	animate: boolean
 )
 	local window = Make.window(parent, "PatientCard", Vector2.new(860, 560), animate)
@@ -145,7 +147,14 @@ function ShiftResults.renderCard(
 		lessonCard(Locale.get("toImprove"), card.notes, Theme.badSoft, 1).Parent = right
 	end
 	lessonCard(Locale.get("takeaway"), { card.lesson }, Theme.accentSoft, 2).Parent = right
-	goOn(window, "continue", onNext)
+	if #card.helpers > 1 then
+		Make.pill(Locale.get("teamBonus", ClinicConfig.teamBonus * 100), Theme.accentSoft, Theme.accent, {
+			Name = "TeamBonus",
+			LayoutOrder = 20,
+			Parent = left,
+		})
+	end
+	goOn(window, if waiting then "waitingTeam" else "continue", if waiting then nil else onNext)
 end
 
 function ShiftResults.renderReport(

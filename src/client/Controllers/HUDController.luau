@@ -15,7 +15,7 @@ local ShiftMachine = require(Shared.Clinic.ShiftMachine)
 local Theme = require(Client.UI.UITheme)
 
 export type Profile = { xp: number, coins: number }
-export type Actions = { chart: () -> (), language: () -> (), leave: () -> () }
+export type Actions = { chart: () -> (), settings: () -> (), leave: () -> () }
 
 local HUDController = {}
 HUDController.__index = HUDController
@@ -32,6 +32,7 @@ export type HUD = typeof(setmetatable(
 		goal: any,
 		stage: any,
 		clock: any,
+		team: any,
 		toast: any,
 		leave: any,
 		chart: any,
@@ -103,7 +104,8 @@ function HUDController.new(root: any, actions: Actions): HUD
 	local shift = label("", { Name = "Patients", LayoutOrder = 1 })
 	local lives = counter("Lives", "heart", Theme.badText, 2)
 	local streak = counter("Streak", "flame", Theme.warnText, 3)
-	local clock = counter("Clock", "timer", Theme.ink, 4)
+	local clock = counter("Clock", "timer", Theme.ink, 5)
+	local team = counter("Team", "users", Theme.accent, 4)
 
 	Make.new("Frame", {
 		Name = "Pills",
@@ -118,7 +120,7 @@ function HUDController.new(root: any, actions: Actions): HUD
 			HorizontalAlignment = Enum.HorizontalAlignment.Center,
 		}),
 		chip("PlayerPill", 1, { rank, track, coins }),
-		chip("ShiftPill", 2, { shift, lives, streak, clock }),
+		chip("ShiftPill", 2, { shift, lives, streak, team, clock }),
 	})
 
 	local stage = Make.pill("", Theme.accentSoft, Theme.accent, { Name = "Stage", LayoutOrder = 1 })
@@ -175,7 +177,7 @@ function HUDController.new(root: any, actions: Actions): HUD
 		Size = UDim2.fromOffset(14, 14),
 		Parent = chart,
 	}, { Make.corner(Theme.pill) })
-	dockButton("ShiftLanguage", "language", 2, actions.language)
+	dockButton("OpenSettings", "settings", 2, actions.settings)
 	local leave = dockButton("LeaveShift", "leave", 3, actions.leave)
 
 	return setmetatable({
@@ -189,6 +191,7 @@ function HUDController.new(root: any, actions: Actions): HUD
 		goal = goal,
 		stage = stage,
 		clock = clock,
+		team = team,
 		toast = toast,
 		leave = leave,
 		chart = chart,
@@ -245,6 +248,8 @@ function HUDController.setSnapshot(self: HUD, snapshot: ShiftMachine.Snapshot, g
 	self.lives.Visible = snapshot.lives ~= nil
 	self.lives.Label.Text = `{snapshot.lives or 0}`
 	self.streak.Label.Text = `{snapshot.streak}`
+	self.team.Visible = #snapshot.team > 1
+	self.team.Label.Text = `{Locale.get("role_" .. snapshot.role)} · {#snapshot.team}`
 	local stages = snapshot.stages
 	self.goal.Parent.Visible = stages ~= nil
 	if stages then

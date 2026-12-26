@@ -52,6 +52,9 @@ local function consult()
 	kit.decor("Pillow", v(2.2, 0.3, 1.2), couch * at(0, 2.2, 2.8), colors.sheet)
 	kit.spot("Exam", couch * at(-1.9, 3.2, -1))
 	kit.solid("Cabinet", v(1.6, 5, 4), at(-11.8, 2.5, 6), colors.wood)
+	-- Outside, beside the door: who has this room.
+	kit.decor("OwnerPlate", v(5, 1.3, 0.12), at(7, 6.2, -12.4), colors.dark)
+	kit.spot("Claim", at(5.6, 4, -13.4))
 	poster(at(3, 6.4, BACK_WALL), SKY, { "Tutup mulut saat batuk", "Cover your cough" })
 end
 
@@ -202,8 +205,6 @@ local function vitals()
 end
 
 local ROOMS: { [string]: () -> () } = {
-	Consult1 = consult,
-	Consult2 = consult,
 	Decon = decontamination,
 	Radiology = radiology,
 	Lab = laboratory,
@@ -211,7 +212,7 @@ local ROOMS: { [string]: () -> () } = {
 }
 
 function Clinic.furnish(parent: Instance, id: string, frame: CFrame)
-	local place = ROOMS[id]
+	local place = if string.find(id, "Consult") then consult else ROOMS[id]
 	assert(place, `No furniture for the clinic room "{id}"`)
 	Furniture.furnish(parent, frame, function()
 		place()

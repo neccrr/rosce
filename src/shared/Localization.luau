@@ -287,6 +287,60 @@ local strings: { [string]: Types.Text } = {
 		ID = "%d dari %d pasien tepat · beruntun terbaik %d",
 		EN = "%d of %d patients right · best streak %d",
 	},
+	stage_Team = { ID = "Tim", EN = "Team" },
+	goalTeam = { ID = "Bagianmu selesai. Tim masih melepas APD", EN = "You are done. Your team is finishing" },
+	promptClaim = { ID = "Pakai ruang ini", EN = "Claim this room" },
+	promptDecorate = { ID = "Hias ruangku", EN = "Decorate my room" },
+	role_Doctor = { ID = "Dokter", EN = "Doctor" },
+	role_Nurse = { ID = "Perawat", EN = "Nurse" },
+	doctorDecides = { ID = "Dokter tim yang memutuskan.", EN = "The team's doctor decides." },
+	waitingTeam = { ID = "Menunggu tim", EN = "Waiting for the team" },
+	teamBonus = { ID = "Bonus tim +%d%%", EN = "Team bonus +%d%%" },
+
+	caseBook = { ID = "Buku Kasus", EN = "Case Book" },
+	codexInfo = {
+		ID = "Tangani pasien dengan tepat untuk membuka halamannya. Pilih halaman yang terbuka untuk mengulang materinya.",
+		EN = "Treat a patient correctly to open their page. Choose an open page to review it.",
+	},
+	pageClosed = { ID = "Belum terbuka", EN = "Not open yet" },
+	pageHalf = {
+		ID = "Belum pernah kamu tangani dengan tepat.",
+		EN = "You have not treated this one correctly yet.",
+	},
+	bestResult = { ID = "Terbaik %d%%", EN = "Best %d%%" },
+	keyQuestions = { ID = "Pertanyaan kunci", EN = "Key questions" },
+	neededTests = { ID = "Pemeriksaan yang perlu", EN = "Tests needed" },
+
+	joinTeam = { ID = "Gabung Tim", EN = "Join a Team" },
+	teamInfo = {
+		ID = "Bantu shift dokter lain sebagai perawat. Kalau pasien ditangani bersama, XP dan koin naik %d%%.",
+		EN = "Help another doctor's shift as a nurse. XP and coins go up by %d%% when you treat a patient together.",
+	},
+	noTeams = {
+		ID = "Belum ada shift yang bisa diikuti. Mulai shift sendiri, lalu teman bisa bergabung.",
+		EN = "There is no shift to join yet. Start your own, and friends can join you.",
+	},
+	askToJoin = { ID = "Minta gabung", EN = "Ask to join" },
+	asked = { ID = "Menunggu", EN = "Waiting" },
+	wantsToJoin = { ID = "%s ingin membantu shift ini", EN = "%s wants to help with this shift" },
+	accept = { ID = "Terima", EN = "Accept" },
+	decline = { ID = "Nanti dulu", EN = "Not now" },
+
+	myRoom = { ID = "Ruangku", EN = "My Room" },
+	roomInfo = {
+		ID = "Pilih ruang periksa untuk dihias. Gratis, dan jadi milikmu selama kamu bermain.",
+		EN = "Claim an exam room to decorate. It is free, and yours for as long as you play.",
+	},
+	claimRoom = { ID = "Pakai ruang kosong", EN = "Claim a free room" },
+	roomsFull = { ID = "Semua ruang sedang dipakai.", EN = "Every room is taken." },
+	putThere = { ID = "Pasang", EN = "Use" },
+	takeAway = { ID = "Lepas", EN = "Remove" },
+
+	settings = { ID = "Pengaturan", EN = "Settings" },
+	volume_music = { ID = "Musik", EN = "Music" },
+	volume_effects = { ID = "Efek", EN = "Effects" },
+	volume_ambience = { ID = "Suasana", EN = "Ambience" },
+	off = { ID = "Mati", EN = "Off" },
 	endShift = { ID = "Selesai", EN = "Finish" },
 }
 

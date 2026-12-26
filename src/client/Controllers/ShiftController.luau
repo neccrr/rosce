@@ -8,12 +8,15 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage.Shared
 local Client = script.Parent.Parent
+local AudioController = require(script.Parent.AudioController)
 local Choices = require(Shared.Content.Clinic.Choices)
 local ClinicPatient = require(script.Parent.ClinicPatient)
 local HUDController = require(script.Parent.HUDController)
 local Locale = require(script.Parent.Locale)
 local Make = require(Client.UI.Make)
 local TabletUI = require(Client.UI.TabletUI)
+local PanelController = require(script.Parent.PanelController)
+local PatientActors = require(script.Parent.PatientActors)
 local Remotes = require(Shared.Remotes)
 local RoomController = require(script.Parent.RoomController)
 local ShiftMachine = require(Shared.Clinic.ShiftMachine)
@@ -25,7 +28,7 @@ local TEST_SECONDS = 1.2 -- how long E is held to do a test
 local ShiftController = {}
 
 local snapshot: ShiftMachine.Snapshot? = nil
-local profile: HUDController.Profile? = nil
+local profile: PanelController.Profile? = nil
 local departments: { string } = {} -- the open ones
 local hud: HUDController.HUD? = nil
 local windows: any = nil -- the layer that the windows are drawn on
@@ -36,7 +39,6 @@ local draft: TabletUI.Draft = TabletUI.newDraft()
 local scrolls: { [string]: Vector2 } = {}
 local unread = false
 local confirming = false
-local onLanguage: () -> ()
 
 local render: () -> ()
 
@@ -68,6 +70,7 @@ end
 
 local function setOpen(window: string?)
 	open = window
+	AudioController.play("open")
 	if window == "tablet" then
 		unread = false
 	end
@@ -141,6 +144,15 @@ local function updatePrompts()
 		if string.find(room.id, "Consult") then
 			local wanted = current ~= nil and current.room == room.id and isSeeing(current)
 			offer(`{room.id}:Consult`, "promptChart", Locale.get("patient"), wanted)
+			-- Between shifts a free room can be claimed, and one's own decorated.
+			local owner = roomOf(room.id):GetAttribute("Owner")
+			local isOwn = owner == Players.LocalPlayer.UserId
+			offer(
+				`{room.id}:Claim`,
+				if isOwn then "promptDecorate" else "promptClaim",
+				Locale.pick(room.name),
+				isOwn or (current == nil and owner == nil)
+			)
 		end
 	end
 	offer("Decon:Decon", "promptGear", placeName("Decon"), current ~= nil and isGearing(current))
@@ -222,7 +234,7 @@ function render()
 	if current.card then
 		ShiftResults.renderCard(windows, current.card, function()
 			send("ClinicNext")
-		end, animate)
+		end, current.waiting, animate)
 	elseif current.report then
 		ShiftResults.renderReport(windows, current.report, function()
 			send("ClinicLeave")
@@ -287,7 +299,16 @@ local function connectRooms()
 	for _, room in Choices.rooms do
 		for _, part in roomOf(room.id):GetDescendants() do
 			local place = part:GetAttribute("Place")
-			if type(place) == "string" and place ~= "Sink" and place ~= "HandRub" then
+			if place == "Claim" then
+				RoomController.addPrompt(part, `Clinic:{room.id}:Claim`, function()
+					if roomOf(room.id):GetAttribute("Owner") then
+						PanelController.open("room")
+					else
+						send("RoomClaim", room.id)
+					end
+				end)
+				roomOf(room.id):GetAttributeChangedSignal("Owner"):Connect(updatePrompts)
+			elseif type(place) == "string" and place ~= "Sink" and place ~= "HandRub" then
 				local prompt = RoomController.addPrompt(part, `Clinic:{room.id}:{place}`, function()
 					if place == "Consult" then
 						setOpen("tablet")
@@ -339,18 +360,21 @@ local function onState(new: ShiftMachine.Snapshot?, outcome: ShiftMachine.Outcom
 			local old = before.orders.Xray
 			if film and film.status == "done" and old and old.status ~= "done" then
 				ClinicPatient.flash(roomOf("Radiology"))
+				AudioController.play("flash")
 			end
+			AudioController.play("good")
 			if hud then
 				hud:notify(Locale.get("resultReady"))
 			end
 		end
 	end
 	if outcome and not outcome.ok and outcome.message and hud then
+		AudioController.play("bad")
 		hud:notify(Locale.pick(outcome.message))
 	end
 end
 
-function ShiftController.profile(): HUDController.Profile?
+function ShiftController.profile(): PanelController.Profile?
 	return profile
 end
 
@@ -367,8 +391,7 @@ function ShiftController.refresh()
 end
 
 -- `onActive` hears when a shift starts and ends, and `onProfile` when progress changes.
-function ShiftController.start(toggleLanguage: () -> (), onActive: (boolean) -> (), onProfile: () -> ())
-	onLanguage = toggleLanguage
+function ShiftController.start(onActive: (boolean) -> (), onProfile: () -> ())
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 	-- Both stay clear of Roblox's own buttons and of the notch on phones.
 	hudLayer = Make.layer("ShiftHud", {
@@ -383,16 +406,21 @@ function ShiftController.start(toggleLanguage: () -> (), onActive: (boolean) -> 
 	})
 	hud = HUDController.new(hudLayer, {
 		chart = openChart,
-		language = function()
-			onLanguage()
+		settings = function()
+			PanelController.open("settings")
 		end,
 		leave = leave,
 	})
 	connectRooms()
+	PatientActors.start()
 
 	Remotes.get("ClinicProfile").OnClientEvent:Connect(function(new, open)
+		if profile and new.xp > profile.xp then
+			AudioController.play("coins")
+		end
 		profile = new
 		departments = open
+		PanelController.setProfile(new)
 		if hud then
 			hud:setProfile(new)
 		end

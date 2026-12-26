@@ -588,5 +588,11 @@ return {
 		{ id = "Vitals", name = { ID = "Tanda Vital, EKG & GDS", EN = "Vitals, ECG & Glucose" } },
 		{ id = "Radiology", name = { ID = "Radiologi", EN = "Radiology" } },
 		{ id = "Lab", name = { ID = "Laboratorium", EN = "Laboratory" } },
+		{ id = "Consult3", name = { ID = "Ruang Periksa 3", EN = "Exam Room 3" } },
+		{ id = "Consult4", name = { ID = "Ruang Periksa 4", EN = "Exam Room 4" } },
+		{ id = "Consult5", name = { ID = "Ruang Periksa 5", EN = "Exam Room 5" } },
+		{ id = "Consult6", name = { ID = "Ruang Periksa 6", EN = "Exam Room 6" } },
+		{ id = "Consult7", name = { ID = "Ruang Periksa 7", EN = "Exam Room 7" } },
+		{ id = "Consult8", name = { ID = "Ruang Periksa 8", EN = "Exam Room 8" } },
 	},
 }

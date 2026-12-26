@@ -4,6 +4,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Icons = require(ReplicatedStorage.Shared.UI.Icons)
+local AudioController = require(script.Parent.Parent.Controllers.AudioController)
 local Theme = require(script.Parent.UITheme)
 
 type Props = { [string]: any }
@@ -120,7 +121,10 @@ function Make.button(text: string, style: string?, onActivated: (() -> ())?, pro
 	)
 	if onActivated then
 		Theme.bounce(button)
-		button.Activated:Connect(onActivated)
+		button.Activated:Connect(function()
+			AudioController.play("click")
+			onActivated()
+		end)
 	end
 	return button
 end
@@ -286,6 +290,20 @@ function Make.clear(root: Instance)
 	end
 end
 
+local PLAYER_LIST = 180 -- pixels at the right edge
+
+-- How far a wide window moves to the left, so that Roblox's player list does not cover
+-- its close button on a small screen.
+function Make.shift(layer: Instance, width: number): number
+	local gui = layer:FindFirstAncestorWhichIsA("ScreenGui")
+	if not gui or gui.AbsoluteSize.X <= 0 then
+		return 0
+	end
+	local scale = (gui:FindFirstChildWhichIsA("UIScale", true) :: UIScale).Scale
+	local free = (gui.AbsoluteSize.X / scale - width) / 2
+	return -math.clamp(PLAYER_LIST / scale - free, 0, math.max(0, free - 12))
+end
+
 -- A window in the middle of the screen, over a dimmed view. Returns its content frame.
 function Make.window(parent: Instance, name: string, size: Vector2, animate: boolean): any
 	Make.new("Frame", {
@@ -300,7 +318,7 @@ function Make.window(parent: Instance, name: string, size: Vector2, animate: boo
 	local group = Make.new("CanvasGroup", {
 		Name = name,
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
+		Position = UDim2.new(0.5, Make.shift(parent, size.X), 0.5, 0),
 		Size = UDim2.new(1, -24, 1, -16),
 		BackgroundColor3 = Theme.surface,
 		Parent = parent,

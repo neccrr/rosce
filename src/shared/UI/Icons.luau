@@ -58,9 +58,41 @@ local registry: { [string]: Icon } = {
 	opened = { id = 16898612819, x = 196, y = 918, badge = "v" },
 	closed = { id = 16898612819, x = 869, y = 759, badge = ">" },
 	warning = { id = 16898613869, x = 967, y = 0, badge = "!" },
+	users = { id = 16898613869, x = 967, y = 98, badge = "TM" },
+	settings = { id = 16898613777, x = 771, y = 257, badge = "ST" },
+	book = { id = 16898612819, x = 820, y = 355, badge = "BK" },
+	music = { id = 16898613613, x = 967, y = 563, badge = "MS" },
+	volume = { id = 16898613869, x = 771, y = 808, badge = "SU" },
+	paint = { id = 16898613613, x = 147, y = 967, badge = "DD" },
+	grid = { id = 16898613509, x = 98, y = 771, badge = "KP" },
+	lamp = { id = 16898613509, x = 355, y = 918, badge = "MJ" },
+	picture = { id = 16898613509, x = 306, y = 918, badge = "GB" },
+	door = { id = 16898613044, x = 967, y = 759, badge = "RG" },
 }
 
 local Icons = { registry = registry }
+
+local CHECK_SECONDS = 0.2
+
+-- Icons whose picture has not loaded yet. Roblox does not report a change of IsLoaded, so
+-- one loop looks at all of them, and stops when there is nothing left to wait for.
+local waiting: { [ImageLabel]: TextLabel } = {}
+local isWatching = false
+
+local function watch()
+	while next(waiting) do
+		task.wait(CHECK_SECONDS)
+		for picture, badge in table.clone(waiting) do
+			if picture.IsLoaded then
+				badge.Visible = false
+				waiting[picture] = nil
+			elseif not picture:FindFirstAncestorWhichIsA("LayerCollector") then
+				waiting[picture] = nil -- its window has closed
+			end
+		end
+	end
+	isWatching = false
+end
 
 -- A square icon of `size` pixels in one colour. `props` go to its frame.
 function Icons.new(name: string, size: number, color: Color3, props: { [string]: any }?): Frame
@@ -95,11 +127,14 @@ function Icons.new(name: string, size: number, color: Color3, props: { [string]:
 	picture.ImageRectOffset = Vector2.new(icon.x, icon.y)
 	picture.ImageColor3 = color
 	picture.Parent = frame
-	local function update()
-		badge.Visible = not picture.IsLoaded
+	badge.Visible = not picture.IsLoaded
+	if badge.Visible then
+		waiting[picture] = badge
+		if not isWatching then
+			isWatching = true
+			task.spawn(watch)
+		end
 	end
-	picture:GetPropertyChangedSignal("IsLoaded"):Connect(update)
-	update()
 
 	for key, value in props or {} do
 		if key ~= "Parent" then

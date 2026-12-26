@@ -61,6 +61,9 @@ return function(test, equal)
 			then harness.roblox.CFrame.new(-20, 3, 0)
 			else room(place):GetAttribute("Frame")
 		character.HumanoidRootPart.CFrame = frame
+		-- By then the patient has walked there too.
+		harness.advance(20)
+		harness.settle(0.3)
 	end
 	local function pressE(spot)
 		local prompt = spot:FindFirstChildOfClass("ProximityPrompt")
@@ -149,6 +152,11 @@ return function(test, equal)
 			local place = snapshot().orders[order].room
 			walkTo(place)
 			pressE(room(place).Furniture[order .. "Spot"])
+			if snapshot().orders[order].status == "ordered" then
+				-- The patient was at another test and is called over.
+				harness.advance(20)
+				pressE(room(place).Furniture[order .. "Spot"])
+			end
 			if order == "Xray" then
 				assert(room("Radiology").Furniture.Lightbox:FindFirstChild("FilmGui"), "film on the wall")
 			end
@@ -233,7 +241,7 @@ return function(test, equal)
 		equal(snapshot().phase, "patient")
 		assert(shows("Pasien 1/5", "ShiftHud"), "patients")
 		assert(shows(`1/{#snapshot().stages} Pendaftaran`, "ShiftHud"), "stage")
-		assert(harness.Workspace:FindFirstChild("ClinicPatient"), "patient in the hall")
+		equal(#harness.Workspace.ClinicPatients:GetChildren(), 1)
 		assert(harness.Workspace:FindFirstChild("Guide"), "the way")
 		equal(screens.OsceGui.Root:FindFirstChild("Lobby"), nil)
 	end)
@@ -269,7 +277,9 @@ return function(test, equal)
 		equal(character.ClinicGear.Coat.NameBadge.SurfaceGui.Rank.Text, "Dokter Umum")
 		press("GoOn")
 		equal(received.ClinicState[1], nil)
-		equal(harness.Workspace:FindFirstChild("ClinicPatient"), nil)
+		harness.advance(30)
+		harness.settle(0.3)
+		equal(#harness.Workspace.ClinicPatients:GetChildren(), 0)
 		assert(screens.OsceGui.Root:FindFirstChild("Lobby"), "menu")
 	end)
 
@@ -339,11 +349,12 @@ return function(test, equal)
 	end)
 
 	test("an icon shows its text until its picture has loaded", function()
-		local icon = Icons.new("heart", 24, harness.roblox.Color3.new(), {})
+		local layer = harness.roblox.Instance.new("ScreenGui")
+		local icon = Icons.new("heart", 24, harness.roblox.Color3.new(), { Parent = layer })
 		equal(icon.Badge.Visible, true)
 		assert(icon.Badge.Text ~= "", "badge")
 		icon.Picture.IsLoaded = true
-		harness.signal(icon.Picture, "Changed:IsLoaded"):Fire()
+		harness.settle(0.3)
 		equal(icon.Badge.Visible, false)
 		for name, entry in Icons.registry do
 			assert(entry.badge ~= "" and entry.id > 0, name)
@@ -387,6 +398,119 @@ return function(test, equal)
 			end
 		end
 		check("src")
+	end)
+
+	test("a friend asks to help, is let in, and both are paid 20% more", function()
+		if snapshot() then
+			remotes.ClinicLeave:FireServer()
+			harness.settle()
+		end
+		local friend, act = harness.guest(77, "Sari")
+		local inbox = harness.inbox[friend]
+		act("ClientReady")
+		act("TeamAsk", USER) -- there is no shift yet
+		equal(received.TeamRequest, nil)
+		chooseShift("Morning", "Lung")
+		equal(#inbox.TeamList[1], 1)
+		act("TeamAsk", USER)
+		press("DeclineTeam", "Panels")
+		equal(inbox.ClinicState, nil)
+		act("TeamAsk", USER)
+		assert(shows("Sari ingin membantu", "Panels"), "the question")
+		press("AcceptTeam", "Panels")
+		equal(inbox.ClinicState[1].role, "Nurse")
+		equal(#snapshot().team, 2)
+		assert(shows("Dokter · 2", "ShiftHud"), "team size")
+		equal(#harness.Workspace.ClinicPatients:GetChildren() >= 1, true)
+
+		-- The friend calls the patient; the action needs them to be in reception.
+		friend.Character.HumanoidRootPart.CFrame = harness.roblox.CFrame.new(-20, 3, 0)
+		act("ClinicAction", { type = "Call" })
+		equal(snapshot().patient.called, true)
+		if not snapshot().patient.airborne then
+			equal(snapshot().stage, "Anamnesis")
+		end
+		-- A nurse does not decide the treatment.
+		friend.Character.HumanoidRootPart.CFrame = room(snapshot().room):GetAttribute("Frame")
+		act("ClinicAction", { type = "Treat", diagnosis = "Asthma", therapy = "Inhaler" })
+		equal(inbox.ClinicState[2].ok, false)
+		harness.part(friend)
+		harness.settle()
+		equal(#snapshot().team, 1)
+		remotes.ClinicLeave:FireServer()
+		harness.settle()
+	end)
+
+	test("a player's room keeps their name and decorations, and is free again later", function()
+		local mine = snapshot() and nil
+		for _, id in ClinicConfig.consultRooms do
+			if room(id):GetAttribute("Owner") == USER then
+				mine = room(id)
+			end
+		end
+		assert(mine, "claimed by starting a shift")
+		equal(mine.Furniture.OwnerPlate.SurfaceGui.TextLabel.Text, "Tester")
+		local coins = received.ClinicProfile[1].coins
+		press("open_room", "OsceGui")
+		press("slot_desk", "Panels")
+		press("item_desk_cactus", "Panels")
+		equal(received.ClinicProfile[1].coins, coins - 40)
+		assert(#mine.Decorations:GetChildren() >= 4, "built")
+		press("item_desk_cactus", "Panels") -- takes it away, but it stays owned
+		equal(#mine.Decorations:GetChildren(), 0)
+		press("item_desk_cactus", "Panels")
+		equal(received.ClinicProfile[1].coins, coins - 40)
+		remotes.RoomDecorate:FireServer("corner", "desk_cactus") -- not for that place
+		harness.settle()
+		equal(received.ClinicProfile[1].room.corner, nil)
+		press("CloseWindow", "Panels")
+
+		-- Another player cannot take it, and gets another one.
+		local other, act = harness.guest(78, "Budi")
+		for _, id in ClinicConfig.consultRooms do
+			if room(id) == mine then
+				act("RoomClaim", id)
+			end
+		end
+		equal(mine:GetAttribute("Owner"), USER)
+		act("RoomClaim", "Consult8")
+		equal(room("Consult8"):GetAttribute("Owner"), 78)
+		act("RoomDecorate", "corner", "corner_fish")
+		equal(harness.inbox[other].Notice[1].EN, "You do not have enough coins.")
+		harness.part(other)
+		equal(room("Consult8"):GetAttribute("Owner"), nil)
+	end)
+
+	test("the case book, the volumes and the decorations are saved", function()
+		press("open_codex", "OsceGui")
+		local solved = received.ClinicProfile[1].codex
+		local id = next(solved)
+		assert(id, "a correct patient opened a page")
+		assert(shows("/28", "Panels"), "count")
+		press("codex_All", "Panels")
+		press("page_" .. (if string.find(id, "ankle") then "ankle" else id), "Panels")
+		assert(shows("Pertanyaan kunci", "Panels"), "page")
+		press("CloseWindow", "Panels")
+		press("open_settings", "OsceGui")
+		press("SettingsLanguage", "Panels")
+		assert(shows("Settings", "Panels"), "English")
+		press("SettingsLanguage", "Panels")
+		local volume = screens.Panels:FindFirstChild("Volume_music", true)
+		harness.signal(volume.Steps.step_0, "Activated"):Fire()
+		harness.settle()
+		equal(harness.game:GetService("SoundService").music.Volume, 0)
+		press("CloseWindow", "Panels")
+		local ProfileService = server.require(harness.Server.Services.ProfileService)
+		ProfileService.forget(USER)
+		harness.settle(0.1)
+		local saved = harness.stored[KEY]
+		equal(saved.version, 2)
+		equal(saved.settings.music, 0)
+		equal(saved.room.desk, "desk_cactus")
+		equal(saved.owned.desk_cactus, true)
+		assert(saved.codex[id] == 100, "best result")
+		equal(saved.xp > 990, true)
+		assert(harness.played.click and harness.played.coins and harness.played.music, "sounds")
 	end)
 
 	test("the server gave no warnings", function()

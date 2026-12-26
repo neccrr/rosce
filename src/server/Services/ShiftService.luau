@@ -1,6 +1,6 @@
 --!strict
--- Runs each player's clinic shift. ShiftMachine decides; this file checks where the
--- player stands, sends the result, dresses the avatar and pays out.
+-- Runs the hospital shifts, for one player or a team. ShiftMachine decides; this file
+-- checks where a player stands, sends the results, moves the patient and pays out.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -11,23 +11,36 @@ local Shared = ReplicatedStorage.Shared
 local Services = script.Parent
 local ClinicConfig = require(Shared.Clinic.ClinicConfig)
 local GearService = require(Services.GearService)
+local PartyService = require(Services.PartyService)
+local PatientService = require(Services.PatientService)
 local ProfileService = require(Services.ProfileService)
 local Progress = require(Shared.Clinic.Progress)
 local RateLimit = require(Services.RateLimit)
 local Remotes = require(Shared.Remotes)
+local RoomService = require(Services.RoomService)
 local ShiftMachine = require(Shared.Clinic.ShiftMachine)
+local Sounds = require(Shared.UI.Sounds)
+local Types = require(Shared.Types)
 local WorldService = require(Services.WorldService)
 
-type Run = { machine: ShiftMachine.Machine, paid: number, reported: boolean }
+type Paid = { xp: number, coins: number, cards: number, shift: boolean }
+type Run = {
+	machine: ShiftMachine.Machine,
+	players: { [number]: Player },
+	paid: { [number]: Paid }, -- what each member has received so far
+	patient: string?, -- the one walking around for this shift
+}
 
 local TICK_SECONDS = 0.25
+local ARRIVAL_MARGIN = 0.75 -- seconds; the player's screen may be slightly ahead
 
 local openAll = ClinicConfig.openAllInStudio and RunService:IsStudio()
 
 local ShiftService = {}
 
 local generator = Random.new()
-local runs: { [number]: Run } = {}
+local runs: { [number]: Run } = {} -- by member; a team shares one
+local shiftCount = 0
 
 local function now(): number
 	return Workspace:GetServerTimeNow()
@@ -44,48 +57,141 @@ local function sendProfile(player: Player)
 	Remotes.get("ClinicProfile"):FireClient(player, profile, openDepartments(player))
 end
 
--- Pays for patients finished since the last time.
-local function pay(player: Player, run: Run)
-	local cards = run.machine.cards
-	local report = run.machine.report
-	local gains = { xp = 0, coins = 0, patients = 0, cured = 0, shifts = 0 }
-	for index = run.paid + 1, #cards do
-		local card = cards[index]
-		gains.xp += card.xp
-		gains.coins += card.coins
-		gains.patients += 1
-		gains.cured += if card.cured then 1 else 0
+local function notice(player: Player, text: Types.Text?)
+	if text then
+		Remotes.get("Notice"):FireClient(player, text)
 	end
-	if report and not run.reported then
-		run.reported = true
+end
+
+-- Every shift once, although each member of a team points to it.
+local function eachRun(use: (Run) -> ())
+	local seen: { [Run]: boolean } = {}
+	for _, run in table.clone(runs) do
+		if not seen[run] then
+			seen[run] = true
+			use(run)
+		end
+	end
+end
+
+local function announceTeams()
+	local teams: { PartyService.Team } = {}
+	eachRun(function(run)
+		local machine = run.machine
+		local doctor = run.players[machine.members[1]]
+		if doctor and ShiftMachine.canJoin(machine) then
+			table.insert(teams, {
+				id = doctor.UserId,
+				name = doctor.DisplayName,
+				shift = machine.shift.id,
+				count = #machine.members,
+			})
+		end
+	end)
+	PartyService.announce(teams)
+end
+
+-- Pays a member for what they earned since the last time.
+local function pay(player: Player, run: Run)
+	local machine = run.machine
+	local id = player.UserId
+	local paid, earned = run.paid[id], machine.earned[id]
+	local codex: { [string]: number } = {}
+	local gains =
+		{ xp = earned.xp - paid.xp, coins = earned.coins - paid.coins, patients = 0, cured = 0, shifts = 0 }
+	for index = paid.cards + 1, #machine.cards do
+		local card = machine.cards[index]
+		if table.find(card.helpers, id) then
+			gains.patients += 1
+			if card.cured then
+				gains.cured += 1
+				codex[card.condition] = math.floor(card.accuracy * 100 + 0.5)
+			end
+		end
+	end
+	paid.cards = #machine.cards
+	if machine.report and not paid.shift then
+		paid.shift = true
 		gains.shifts = 1
 	end
 	if gains.patients + gains.shifts > 0 then
-		run.paid = #cards
-		ProfileService.earn(player.UserId, gains)
+		paid.xp, paid.coins = earned.xp, earned.coins
+		local all: { [string]: any } = gains :: any
+		all.codex = codex
+		ProfileService.earn(id, all)
 		sendProfile(player)
 	end
 end
 
-local function update(player: Player, run: Run, outcome: ShiftMachine.Outcome?)
-	local snapshot = ShiftMachine.snapshot(run.machine)
-	GearService.wear(player, snapshot.worn)
-	pay(player, run)
-	Remotes.get("ClinicState"):FireClient(player, snapshot, outcome)
+-- The patient of this shift comes in, goes where the shift says, and walks out at the end.
+local function movePatient(run: Run)
+	local patient = if #run.machine.members > 0
+		then ShiftMachine.snapshot(run.machine, run.machine.members[1]).patient
+		else nil
+	local before = run.patient
+	if before and (not patient or patient.id ~= before) then
+		PatientService.discharge(before, now())
+	end
+	run.patient = if patient then patient.id else nil
+	if patient then
+		PatientService.sync(patient, now())
+	end
 end
 
--- The consulting room with the fewest doctors.
-local function quietestRoom(): string
-	local best, fewest = ClinicConfig.consultRooms[1], math.huge
-	for _, room in ClinicConfig.consultRooms do
-		local count = 0
-		for _, run in runs do
-			if run.machine.room == room then
-				count += 1
-			end
+-- Sends the shift to all its members. Only the one who acted hears the outcome.
+local function update(run: Run, actor: Player?, outcome: ShiftMachine.Outcome?)
+	movePatient(run)
+	for id, player in table.clone(run.players) do
+		local snapshot = ShiftMachine.snapshot(run.machine, id)
+		for _, member in snapshot.team do
+			member.name = run.players[member.id].DisplayName
 		end
-		if count < fewest then
-			best, fewest = room, count
+		GearService.wear(player, snapshot.worn)
+		pay(player, run)
+		Remotes.get("ClinicState"):FireClient(player, snapshot, if player == actor then outcome else nil)
+	end
+end
+
+local function enter(run: Run, player: Player)
+	runs[player.UserId] = run
+	run.players[player.UserId] = player
+	run.paid[player.UserId] = { xp = 0, coins = 0, cards = #run.machine.cards, shift = false }
+end
+
+local function leave(player: Player)
+	local run = runs[player.UserId]
+	if not run then
+		return
+	end
+	local machine = run.machine
+	local wasDoctor = machine.members[1] == player.UserId
+	runs[player.UserId] = nil
+	run.players[player.UserId] = nil
+	GearService.wear(player, {})
+	if ShiftMachine.leave(machine, player.UserId, now()) == 0 then
+		movePatient(run)
+	else
+		update(run)
+		if wasDoctor and machine.phase ~= "report" then
+			notice(run.players[machine.members[1]], {
+				ID = "Dokter tim keluar. Sekarang kamu dokternya.",
+				EN = "The team's doctor left. You are the doctor now.",
+			})
+		end
+	end
+	announceTeams()
+end
+
+-- The consulting room with the fewest shifts, when every room has an owner.
+local function quietestRoom(): string
+	local counts = {}
+	eachRun(function(run)
+		counts[run.machine.room] = (counts[run.machine.room] or 0) + 1
+	end)
+	local best = ClinicConfig.consultRooms[1]
+	for _, room in ClinicConfig.consultRooms do
+		if (counts[room] or 0) < (counts[best] or 0) then
+			best = room
 		end
 	end
 	return best
@@ -98,6 +204,8 @@ end
 -- `isBusy` tells whether the player is at an OSCE station.
 function ShiftService.start(isBusy: (Player) -> boolean)
 	ProfileService.start()
+	PatientService.start()
+	RoomService.start()
 
 	local function listen(name: string, callback: (Player, ...any) -> ())
 		Remotes.get(name).OnServerEvent:Connect(function(player, ...)
@@ -107,7 +215,10 @@ function ShiftService.start(isBusy: (Player) -> boolean)
 		end)
 	end
 
-	listen("ClientReady", sendProfile)
+	listen("ClientReady", function(player)
+		sendProfile(player)
+		announceTeams()
+	end)
 	listen("ClinicStart", function(player, id, department)
 		local shift = ShiftMachine.shift(id)
 		if not shift or runs[player.UserId] or isBusy(player) then
@@ -121,36 +232,100 @@ function ShiftService.start(isBusy: (Player) -> boolean)
 			end
 			departments = { department }
 		end
-		local machine = ShiftMachine.new(shift, quietestRoom(), generator, now(), departments)
-		local run: Run = { machine = machine, paid = 0, reported = false }
-		runs[player.UserId] = run
-		update(player, run)
+		shiftCount += 1
+		local room = RoomService.assign(player) or quietestRoom()
+		local machine =
+			ShiftMachine.new(shift, room, generator, now(), departments, player.UserId, `shift{shiftCount}`)
+		local run: Run = { machine = machine, players = {}, paid = {}, patient = nil }
+		PartyService.forget(player)
+		enter(run, player)
+		update(run)
+		announceTeams()
 	end)
 	listen("ClinicAction", function(player, action)
 		local run = runs[player.UserId]
 		if not run then
 			return
 		end
-		ShiftMachine.tick(run.machine, now())
-		local place = ShiftMachine.placeFor(run.machine, action)
+		local machine = run.machine
+		ShiftMachine.tick(machine, now())
+		local place = ShiftMachine.placeFor(machine, action)
 		if not place then
 			return
 		end
 		local isThere = WorldService.isInRoom(player, place)
-		update(player, run, ShiftMachine.act(run.machine, action, isThere, now()))
+		local hasArrived = run.patient == nil
+			or PatientService.hasArrived(run.patient, now() + ARRIVAL_MARGIN)
+		update(run, player, ShiftMachine.act(machine, action, isThere, now(), player.UserId, hasArrived))
 	end)
 	listen("ClinicNext", function(player)
 		local run = runs[player.UserId]
 		if run then
-			ShiftMachine.advance(run.machine, now())
-			update(player, run)
+			ShiftMachine.advance(run.machine, now(), player.UserId)
+			update(run)
+			if run.machine.phase == "report" then
+				announceTeams()
+			end
 		end
 	end)
 	listen("ClinicLeave", function(player)
 		if runs[player.UserId] then
-			runs[player.UserId] = nil
-			GearService.wear(player, {})
+			leave(player)
 			Remotes.get("ClinicState"):FireClient(player, nil)
+		end
+	end)
+
+	listen("TeamAsk", function(player, doctorId)
+		if runs[player.UserId] or isBusy(player) then
+			return
+		end
+		local run = if type(doctorId) == "number" then runs[doctorId] else nil
+		local isOpen = run and run.machine.members[1] == doctorId and ShiftMachine.canJoin(run.machine)
+		PartyService.ask(player, if run and isOpen then run.players[doctorId] else nil)
+	end)
+	listen("TeamAnswer", function(player, askerId, accepted)
+		local run = runs[player.UserId]
+		if not run or run.machine.members[1] ~= player.UserId then
+			return
+		end
+		local asker = PartyService.answer(player, askerId, accepted)
+		if not asker or runs[asker.UserId] or isBusy(asker) then
+			return
+		elseif ShiftMachine.join(run.machine, asker.UserId) then
+			enter(run, asker)
+			update(run)
+			announceTeams()
+		else
+			notice(asker, {
+				ID = "Tim ini sudah penuh atau selesai.",
+				EN = "That team is full or has finished.",
+			})
+		end
+	end)
+
+	listen("RoomClaim", function(player, id)
+		if runs[player.UserId] then
+			notice(player, {
+				ID = "Pindah ruang bisa dilakukan setelah shift ini.",
+				EN = "You can change rooms after this shift.",
+			})
+			return
+		end
+		local _, text = RoomService.claim(player, id)
+		notice(player, text)
+	end)
+	listen("RoomDecorate", function(player, slot, item)
+		local ok, text = RoomService.decorate(player, slot, item)
+		notice(player, text)
+		if ok then
+			sendProfile(player)
+		end
+	end)
+	listen("SaveSetting", function(player, name, value)
+		for _, group in Sounds.groups do
+			if group.id == name and type(value) == "number" and value >= 0 and value <= 1 then
+				ProfileService.choose(player.UserId, "settings", name, value)
+			end
 		end
 	end)
 
@@ -164,7 +339,9 @@ function ShiftService.start(isBusy: (Player) -> boolean)
 		task.spawn(onPlayer, player)
 	end
 	Players.PlayerRemoving:Connect(function(player)
-		runs[player.UserId] = nil
+		leave(player)
+		PartyService.forget(player)
+		RoomService.release(player)
 		ProfileService.forget(player.UserId)
 		GearService.forget(player)
 	end)
@@ -172,12 +349,15 @@ function ShiftService.start(isBusy: (Player) -> boolean)
 	task.spawn(function()
 		while true do
 			task.wait(TICK_SECONDS)
-			for _, player in Players:GetPlayers() do
-				local run = runs[player.UserId]
-				if run and ShiftMachine.tick(run.machine, now()) then
-					update(player, run)
+			eachRun(function(run)
+				if ShiftMachine.tick(run.machine, now()) then
+					update(run)
+					if run.machine.phase == "report" then
+						announceTeams()
+					end
 				end
-			end
+			end)
+			PatientService.tick(now())
 		end
 	end)
 end

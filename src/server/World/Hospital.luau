@@ -1,21 +1,22 @@
 --!strict
 -- Builds the hospital shell: reception in the middle, the OSCE rooms on one side of it
--- and the lung clinic on the other. Rooms are empty here.
+-- and the rooms for hospital shifts on the other. Rooms are empty here.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local Build = require(Shared.Body.Build)
+local ClinicLayout = require(Shared.Clinic.ClinicLayout)
 local Figure = require(Shared.Body.Figure)
 local Layout = require(Shared.Body.Layout)
 local Skeleton = require(Shared.Body.Skeleton)
 local Types = require(Shared.Types)
 
-local HALF_CORRIDOR = 7
+local HALF_CORRIDOR = Layout.corridor
 local WALL = 0.6
 local DOOR_HEIGHT = 8.4
-local RECEPTION_LENGTH = 38
-local RECEPTION_HALF = 17
+local RECEPTION_LENGTH = Layout.reception.X
+local RECEPTION_HALF = Layout.reception.Y
 
 local HEIGHT = Layout.room.Y
 local ROOM_WIDTH = Layout.room.X
@@ -32,20 +33,7 @@ Hospital.spawn = CFrame.lookAt(Vector3.new(-30, 0.1, 4), Vector3.new(-20, 0.1, 0
 -- Odd rooms are on one side of the corridor and even rooms on the other. The
 -- frame's -Z points to the corridor.
 function Hospital.roomFrame(index: number): CFrame
-	local x = ((index - 1) // 2) * ROOM_WIDTH + ROOM_WIDTH / 2
-	local z = HALF_CORRIDOR + ROOM_DEPTH / 2
-	if index % 2 == 1 then
-		return CFrame.new(x, 0, -z) * CFrame.Angles(0, math.pi, 0)
-	end
-	return CFrame.new(x, 0, z)
-end
-
--- The lung clinic lies on the other side of reception.
-function Hospital.clinicFrame(index: number): CFrame
-	local frame = Hospital.roomFrame(index)
-	local column = (index - 1) // 2
-	local x = -RECEPTION_LENGTH - column * ROOM_WIDTH - ROOM_WIDTH / 2
-	return CFrame.new(x, 0, frame.Position.Z) * frame.Rotation
+	return Layout.roomFrame(index, false)
 end
 
 -- The middle of the reception hall and half its size.
@@ -79,7 +67,7 @@ local function ceilingLight(parent: Instance, frame: CFrame, range: number)
 	)
 	local lamp = Instance.new("PointLight")
 	lamp.Range = range
-	lamp.Brightness = 0.6
+	lamp.Brightness = 0.25
 	lamp.Shadows = false
 	lamp.Parent = panel
 end
@@ -317,7 +305,7 @@ function Hospital.build(
 	for index, title in clinicTitles do
 		local model = Instance.new("Model")
 		model.Name = `Clinic{index}`
-		room(model, Hospital.clinicFrame(index), { title.ID, title.EN })
+		room(model, ClinicLayout.room(index), { title.ID, title.EN })
 		model.Parent = root
 		clinicRooms[index] = model
 	end

@@ -12,12 +12,12 @@ local Choices = require(Shared.Content.Clinic.Choices)
 local ClinicConfig = require(Shared.Clinic.ClinicConfig)
 local Dosing = require(Shared.Clinic.Dosing)
 local EkgView = require(script.Parent.EkgView)
-local Figure = require(Shared.Body.Figure)
 local GearView = require(script.Parent.GearView)
 local Icons = require(Shared.UI.Icons)
 local Locale = require(Client.Controllers.Locale)
-local Looks = require(Client.Controllers.Looks)
+local Looks = require(Shared.Body.Looks)
 local Make = require(script.Parent.Make)
+local Rig = require(Shared.Body.Rig)
 local ShiftMachine = require(Shared.Clinic.ShiftMachine)
 local Theme = require(script.Parent.UITheme)
 local Types = require(Shared.Types)
@@ -146,10 +146,11 @@ local function portrait(parent: Instance, patient: any)
 		LightColor = Color3.new(1, 1, 1),
 		Parent = parent,
 	}, { Make.corner() })
-	local figure = Figure.new(view, "Patient", Looks.of(patient))
-	local head = figure:at("Head", Vector3.new(0, 0.45, 0)).Position
+	local look = Looks.of(patient)
+	Rig.build("Patient", look).Parent = view
+	local head = Vector3.new(0, Rig.headHeight * look.scale, 0)
 	local camera = Make.new("Camera", {
-		CFrame = CFrame.lookAt(head + Vector3.new(0.8, 0.1, -2.7) * figure.scale, head),
+		CFrame = CFrame.lookAt(head + Vector3.new(0.8, 0.1, -2.7) * look.scale, head),
 		FieldOfView = 45,
 		Parent = view,
 	})
@@ -699,11 +700,13 @@ local function planDrawer(
 	for _, order in snapshot.orders do
 		waiting = waiting or order.status ~= "done"
 	end
-	local ready = complete and draft.diagnosis ~= nil and not waiting
+	local isDoctor = snapshot.role == "Doctor"
+	local ready = isDoctor and complete and draft.diagnosis ~= nil and not waiting
 	Make.text(
 		Locale.get(
-			if waiting
-				then "openTests"
+			if not isDoctor
+				then "doctorDecides"
+				elseif waiting then "openTests"
 				elseif ready then "readyToTreat"
 				elseif draft.diagnosis and therapy then "completePlan"
 				else "pickBoth"

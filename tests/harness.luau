@@ -106,6 +106,15 @@ local function method(className, name, callback)
 	roblox.implementMethod(className, name, callback)
 end
 
+-- Attributes and sounds. `harness.played` counts what was heard.
+method("Instance", "GetAttributeChangedSignal", function(instance, name)
+	return harness.signal(instance, `Attribute:{name}`)
+end)
+harness.played = {}
+method("Sound", "Play", function(sound)
+	harness.played[sound.Name] = (harness.played[sound.Name] or 0) + 1
+end)
+
 method("Instance", "WaitForChild", function(instance, name)
 	for _ = 1, 100 do
 		local child = instance:FindFirstChild(name)
@@ -124,8 +133,14 @@ method("RemoteEvent", "FireServer", function(remote, ...)
 	harness.signal(remote, "OnServerEvent"):Fire(harness.player, table.unpack(arguments))
 end)
 harness.received = {}
+harness.inbox = {} -- what each guest received
 method("RemoteEvent", "FireClient", function(remote, player, ...)
 	local arguments = transmit({ ... }, remote.Name)
+	if player ~= harness.player then
+		-- Someone else in the game, who has no client here.
+		harness.inbox[player][remote.Name] = arguments
+		return
+	end
 	harness.received[remote.Name] = arguments
 	harness.signal(remote, "OnClientEvent"):Fire(table.unpack(arguments))
 end)
@@ -147,7 +162,19 @@ local TweenInfoLibrary = {
 }
 method("Workspace", "GetServerTimeNow", clock)
 method("Players", "GetPlayers", function()
-	return if harness.player then { harness.player } else {}
+	local list = { harness.player }
+	for guest in harness.inbox do
+		table.insert(list, guest)
+	end
+	return list
+end)
+method("Players", "GetPlayerByUserId", function(players, userId)
+	for _, player in players:GetPlayers() do
+		if player.UserId == userId then
+			return player
+		end
+	end
+	return nil
 end)
 method("DataModel", "BindToClose", function(_, callback)
 	harness.onClose = callback
@@ -287,7 +314,7 @@ function harness.reset()
 			table.clear(signal.handlers)
 		end
 	end
-	for _, name in { "OsceWorld", "ClinicPatient", "Guide" } do
+	for _, name in { "OsceWorld", "ClinicPatients", "Guide" } do
 		local old = harness.Workspace:FindFirstChild(name)
 		if old then
 			old:Destroy()
@@ -335,6 +362,30 @@ function harness.join(userId)
 	Workspace.CurrentCamera = camera
 	harness.signal(Players, "PlayerAdded"):Fire(player)
 	return player
+end
+
+-- Another player on the same server. `act` sends a remote in their name.
+function harness.guest(userId, name)
+	local guest = Instance.new("Player")
+	guest.Name = name
+	guest.DisplayName = name
+	guest.UserId = userId
+	guest.Character = harness.newCharacter()
+	guest.Parent = Players
+	harness.inbox[guest] = {}
+	harness.signal(Players, "PlayerAdded"):Fire(guest)
+	local remotes = game:GetService("ReplicatedStorage").Remotes
+	local function act(remote, ...)
+		harness.signal(remotes[remote], "OnServerEvent"):Fire(guest, ...)
+		task.wait(0.004)
+	end
+	return guest, act
+end
+
+function harness.part(player)
+	harness.signal(Players, "PlayerRemoving"):Fire(player)
+	harness.inbox[player] = nil
+	player:Destroy()
 end
 
 function harness.settle(seconds)

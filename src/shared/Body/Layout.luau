@@ -11,6 +11,21 @@ local Layout = {}
 
 Layout.room = Vector3.new(26, 12, 24)
 Layout.doorWidth = 6
+Layout.corridor = 7 -- half the width of the corridor
+Layout.reception = Vector2.new(38, 17) -- length of the hall, and half its width
+
+-- The OSCE rooms lie on one side of reception, and the rooms for shifts on the other.
+-- Odd rooms are on one side of the corridor and even rooms on the other. The frame's -Z
+-- points to the corridor.
+function Layout.roomFrame(index: number, forShifts: boolean): CFrame
+	local along = ((index - 1) // 2) * Layout.room.X + Layout.room.X / 2
+	local x = if forShifts then -Layout.reception.X - along else along
+	local z = Layout.corridor + Layout.room.Z / 2
+	if index % 2 == 1 then
+		return CFrame.new(x, 0, -z) * CFrame.Angles(0, math.pi, 0)
+	end
+	return CFrame.new(x, 0, z)
+end
 
 Layout.bed = CFrame.new(-6, 0, 4)
 Layout.bedTop = 2.4
