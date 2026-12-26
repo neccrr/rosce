@@ -115,6 +115,67 @@ method("Sound", "Play", function(sound)
 	harness.played[sound.Name] = (harness.played[sound.Name] or 0) + 1
 end)
 
+-- Models, enough to place a prop. The box is worked out from the parts' middles and sizes,
+-- as if nothing were turned.
+local function modelBox(model)
+	local low, high
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") then
+			local a, b = part.CFrame.Position - part.Size / 2, part.CFrame.Position + part.Size / 2
+			low = if low then low:Min(a) else a
+			high = if high then high:Max(b) else b
+		end
+	end
+	return low, high
+end
+local scales = {}
+method("Model", "GetBoundingBox", function(model)
+	local low, high = modelBox(model)
+	return roblox.CFrame.new((low + high) / 2), high - low
+end)
+method("Model", "GetPivot", function(model)
+	local low, high = modelBox(model)
+	return roblox.CFrame.new((low + high) / 2)
+end)
+method("Model", "PivotTo", function(model, target)
+	local low, high = modelBox(model)
+	local move = target * roblox.CFrame.new((low + high) / 2):Inverse()
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.CFrame = move * part.CFrame
+		end
+	end
+end)
+method("Model", "GetScale", function(model)
+	return scales[model] or 1
+end)
+method("Model", "ScaleTo", function(model, scale)
+	local low, high = modelBox(model)
+	local middle, change = (low + high) / 2, scale / (scales[model] or 1)
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.CFrame = roblox.CFrame.new(middle + (part.CFrame.Position - middle) * change)
+			part.Size *= change
+		end
+	end
+	scales[model] = scale
+end)
+
+-- Meshes from the internet. The ones in `harness.missingMeshes` do not load.
+harness.missingMeshes = {}
+harness.askedMeshes = {}
+method("AssetService", "CreateMeshPartAsync", function(_, content)
+	local id = content.Uri
+	harness.askedMeshes[id] = (harness.askedMeshes[id] or 0) + 1
+	task.wait()
+	if harness.missingMeshes[id] then
+		error("Asset is not approved for the requester")
+	end
+	local mesh = Instance.new("MeshPart")
+	mesh.MeshSize = roblox.Vector3.new(2, 4, 1)
+	return mesh
+end)
+
 method("Instance", "WaitForChild", function(instance, name)
 	for _ = 1, 100 do
 		local child = instance:FindFirstChild(name)

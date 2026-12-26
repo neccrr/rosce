@@ -105,6 +105,11 @@ function GraphicsController.setSaver(on: boolean)
 	if bloom then
 		bloom.Enabled = not on
 	end
+	local terrain = Workspace:FindFirstChildOfClass("Terrain")
+	local clouds: any = if terrain then terrain:FindFirstChildOfClass("Clouds") else nil
+	if clouds then
+		clouds.Enabled = not on
+	end
 	for _, lamp in shadowLamps do
 		lamp.Shadows = not on
 	end
@@ -116,7 +121,7 @@ function GraphicsController.start()
 	local world = Workspace:WaitForChild("OsceWorld")
 	sun = Lighting.Brightness
 	for _, item in world:GetDescendants() do
-		if item:IsA("PointLight") and item.Shadows then
+		if item:IsA("Light") and item.Shadows then
 			table.insert(shadowLamps, item)
 		end
 	end

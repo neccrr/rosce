@@ -5,6 +5,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
+local AssetRegistry = require(script.Parent.AssetRegistry)
 local Build = require(Shared.Body.Build)
 local ClinicLayout = require(Shared.Clinic.ClinicLayout)
 local Furniture = require(script.Parent.Furniture)
@@ -60,7 +61,7 @@ local function consult()
 	kit.spot("Exam", couch * at(-1.9, 3.2, -1))
 	kit.cabinet(at(-11.8, 0, 5.4) * CFrame.Angles(0, math.rad(-90), 0), v(4, 5, 1.6), colors.wood)
 	-- Outside, beside the door: who has this room.
-	kit.decor("OwnerPlate", v(5, 1.3, 0.12), at(7, 6.2, -12.4), colors.dark)
+	kit.decor("OwnerPlate", v(4.2, 1.3, 0.12), at(5.8, 6.2, -12.4), colors.dark)
 	kit.spot("Claim", at(5.6, 4, -13.4))
 	poster(at(3, 6.4, BACK_WALL), SKY, { "Tutup mulut saat batuk", "Cover your cough" })
 end
@@ -85,6 +86,10 @@ local function decontamination()
 	kit.spot("Decon", bench * at(0, 3.8, -0.8))
 	kit.handWashing()
 	kit.column("WasteBin", 1.7, 2.4, at(5, 1.2, 9.6), YELLOW)
+	local warning = kit.decor("BiohazardSign", v(1.8, 1.8, 0.06), at(5, 4.4, BACK_WALL), colors.paper)
+	Build.picture(warning, AssetRegistry.pictures.biohazard)
+	local steps = kit.decor("HandWashingSteps", v(3, 3, 0.06), at(9, 6.2, BACK_WALL), colors.paper)
+	Build.picture(steps, AssetRegistry.pictures.handWashing)
 	poster(
 		at(2, 7, BACK_WALL),
 		colors.trim,

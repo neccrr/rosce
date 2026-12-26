@@ -35,8 +35,8 @@ local at = CFrame.new
 local ACCENTS: { [string]: Color3 } = {
 	Radiology = colors.blue,
 	Lab = colors.blue,
-	Vitals = colors.amber,
-	Decon = colors.amber,
+	Vitals = colors.blue,
+	Decon = colors.mint,
 }
 
 -- Posters in the corridor.
@@ -65,7 +65,11 @@ Hospital.hall = {
 	half = v(RECEPTION_LENGTH / 2, HEIGHT, RECEPTION_HALF),
 }
 
-type RoomStyle = { accent: Color3, window: boolean, info: number }
+type RoomStyle = { accent: Color3, window: boolean, glazed: boolean, info: number }
+
+-- The glass between a room and the corridor.
+local CORRIDOR_GLASS: Architecture.Hole = { x = -7.7, width = 8.4, bottom = 3.4, top = 9.2 }
+local FROSTED_TOP = 5.2
 
 local function room(parent: Instance, frame: CFrame, lines: { string }, style: RoomStyle)
 	local depth, width = ROOM_DEPTH / 2, ROOM_WIDTH / 2
@@ -78,16 +82,21 @@ local function room(parent: Instance, frame: CFrame, lines: { string }, style: R
 	Architecture.wall(parent, at(frame.Position - v(width, 0, 0)) * QUARTER, ROOM_DEPTH)
 	local front = frame * at(0, 0, -depth)
 	local high = Architecture.doorHeight
-	Architecture.wall(parent, front, ROOM_WIDTH, {
-		{ x = 0, width = Layout.doorWidth, bottom = 0, top = high },
-	})
+	local holes: { Architecture.Hole } = { { x = 0, width = Layout.doorWidth, bottom = 0, top = high } }
+	if style.glazed then
+		table.insert(holes, 1, CORRIDOR_GLASS)
+		Architecture.glazing(parent, front, CORRIDOR_GLASS, FROSTED_TOP)
+	end
+	Architecture.wall(parent, front, ROOM_WIDTH, holes)
+	-- Where this room's front meets the next one.
+	Architecture.pilaster(parent, front * at(-ROOM_WIDTH / 2, 0, 0), HEIGHT)
 	Architecture.doorway(parent, front, Layout.doorWidth, style.accent)
 	local sign =
 		Build.part(parent, "RoomSign", v(6.6, 1.7, 0.2), front * at(0, 10, -0.45), style.accent, DECOR)
-	Build.sign(sign, lines, colors.paper)
+	Build.sign(sign, lines, Build.ink(style.accent))
 	local info = INFO[(style.info - 1) % #INFO + 1]
-	local picture = front * at(-8, 6.4, -WALL / 2 - 0.08)
-	Architecture.picture(parent, picture, Vector2.new(4.6, 3.2), info.color, info.lines)
+	local picture = front * at(10.3, 6.4, -WALL / 2 - 0.08)
+	Architecture.picture(parent, picture, Vector2.new(3.4, 2.6), info.color, info.lines)
 	Architecture.floorBorder(parent, frame, Vector2.new(ROOM_WIDTH, ROOM_DEPTH), style.accent)
 	Architecture.ceilingLight(parent, frame * at(-5, 0, 1), "Clinical")
 	Architecture.ceilingLight(parent, frame * at(6, 0, 1), "Clinical")
@@ -98,10 +107,7 @@ local function desk(root: Instance)
 	-- It faces the middle of the hall.
 	local frame = at(-17, 0, -10) * HALF_TURN
 	Build.part(root, "DeskFront", v(13, 3.2, 0.5), frame * at(0, 1.6, -1.4), colors.wood)
-	for index = 0, 12 do
-		local slat = frame * at(-6 + index, 1.7, -1.7)
-		Build.part(root, "DeskSlat", v(0.5, 2.8, 0.14), slat, colors.wood, DECOR)
-	end
+	Build.part(root, "DeskSlats", v(12.6, 2.6, 0.14), frame * at(0, 1.75, -1.7), colors.slats, DECOR)
 	Build.part(root, "DeskPlinth", v(13.2, 0.4, 0.8), frame * at(0, 0.2, -1.5), colors.frame, DECOR)
 	Architecture.glow(root, "DeskGlow", v(12.8, 0.08, 0.08), frame * at(0, 3.06, -1.78), colors.teal)
 	Build.part(root, "DeskTop", v(13.6, 0.3, 1.5), frame * at(0, 3.35, -1.3), colors.stone)
@@ -143,18 +149,7 @@ local function desk(root: Instance)
 	clinicSpot.Parent = root
 
 	local wall = at(-17, 0, -RECEPTION_HALF + WALL / 2) * HALF_TURN
-	Build.part(
-		root,
-		"FeatureWall",
-		v(22, HEIGHT - 0.6, 0.1),
-		wall * at(0, HEIGHT / 2 + 0.2, -0.06),
-		colors.wood,
-		DECOR
-	)
-	for index = 0, 21 do
-		local slat = wall * at(-10.5 + index, HEIGHT / 2 + 0.2, -0.16)
-		Build.part(root, "FeatureSlat", v(0.36, HEIGHT - 0.8, 0.16), slat, colors.wood, DECOR)
-	end
+	Architecture.slatPanel(root, wall, Vector2.new(22, HEIGHT - 0.6))
 	local banner = Build.part(root, "Banner", v(16, 3.2, 0.3), wall * at(0, 8.4, -0.4), colors.trim, DECOR)
 	Build.sign(banner, { "RS OSCE Sim", "Simulasi rumah sakit untuk belajar" }, colors.paper)
 	Architecture.glow(root, "BannerGlow", v(16, 0.1, 0.1), wall * at(0, 6.7, -0.44), colors.teal)
@@ -175,9 +170,7 @@ local function waitingArea(root: Instance)
 	end
 	-- Along the short wall: water, magazines and a screen for the queue.
 	local side = at(WALL / 2 - RECEPTION_LENGTH, 0, 12) * CFrame.Angles(0, math.rad(-90), 0)
-	Build.part(root, "WaterCooler", v(1.3, 3, 1.2), side * at(3, 1.5, -0.7), colors.paper)
-	Build.column(root, "WaterBottle", 1.1, 1.5, side * at(3, 3.75, -0.7), colors.glass).Transparency = 0.35
-	Build.part(root, "WaterTap", v(0.7, 0.24, 0.2), side * at(3, 2.3, -1.36), colors.blue, DECOR)
+	Architecture.waterCooler(root, side * at(3, 0, -0.8))
 	local rack = side * at(-2.4, 0, -0.5)
 	Build.part(root, "MagazineRack", v(3, 4, 0.5), rack * at(0, 2, 0), colors.wood)
 	for index, color in { colors.teal, colors.amber, colors.blue, colors.red, colors.blue, colors.teal } do
@@ -287,6 +280,11 @@ local function reception(root: Instance, titles: { Types.Text })
 	for _, x in { -30, -8 } do
 		Architecture.ceilingLight(root, at(x, 0, 11), "Reception")
 	end
+	-- A lowered ceiling edge along the long walls, with a line of warm light.
+	for _, side in { { z = RECEPTION_HALF, turn = 0 }, { z = -RECEPTION_HALF, turn = math.pi } } do
+		local edge = at(-RECEPTION_LENGTH / 2, 0, side.z) * CFrame.Angles(0, side.turn, 0)
+		Architecture.soffit(root, edge * at(0, 0, -WALL / 2), RECEPTION_LENGTH, colors.light)
+	end
 	-- A line of the hospital's colour around the hall.
 	local hall = Vector2.new(RECEPTION_LENGTH, RECEPTION_HALF * 2)
 	Architecture.floorBorder(root, at(-RECEPTION_LENGTH / 2, 0, 0), hall, colors.teal)
@@ -380,13 +378,14 @@ function Hospital.build(
 	local stationModels, clinicModels = {}, {}
 	for index, title in titles do
 		local lines = { `{index}. {title.ID}`, title.EN }
-		local style: RoomStyle = { accent = colors.teal, window = true, info = index }
+		local style: RoomStyle = { accent = colors.teal, window = true, glazed = true, info = index }
 		stationModels[index] = add(`Room{index}`, Hospital.roomFrame(index), lines, style)
 	end
 	for index, entry in clinicRooms do
 		local style: RoomStyle = {
-			accent = ACCENTS[entry.id] or colors.teal,
+			accent = ACCENTS[entry.id] or colors.sky,
 			window = entry.id ~= "Radiology", -- X-rays stay inside
+			glazed = entry.id ~= "Radiology",
 			info = index + 2,
 		}
 		local lines = { entry.name.ID, entry.name.EN }

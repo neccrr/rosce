@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Build = require(Shared.Body.Build)
 local Layout = require(Shared.Body.Layout)
+local AssetLoader = require(script.Parent.AssetLoader)
 local LightingRig = require(script.Parent.LightingRig)
 
 -- An opening in a wall: a door when `bottom` is 0, otherwise a window.
@@ -35,7 +36,7 @@ local function glow(parent: Instance, name: string, size: Vector3, frame: CFrame
 end
 Architecture.glow = glow
 
--- A piece of wall. Where it stands on the floor it gets a rail and a skirting board.
+-- A piece of wall. Where it stands on the floor it gets a bumper rail and a skirting board.
 local function block(parent: Instance, frame: CFrame, x: number, width: number, bottom: number, top: number)
 	if width < 0.05 or top - bottom < 0.05 then
 		return
@@ -56,7 +57,7 @@ local function block(parent: Instance, frame: CFrame, x: number, width: number, 
 	end
 end
 
--- A wall along the frame's X axis, with openings from left to right.
+-- A wall along the frame's X axis, with openings from left to right and a cornice on top.
 function Architecture.wall(parent: Instance, frame: CFrame, length: number, holes: { Hole }?)
 	local from = -length / 2
 	for _, hole in holes or {} do
@@ -67,6 +68,59 @@ function Architecture.wall(parent: Instance, frame: CFrame, length: number, hole
 		from = right
 	end
 	block(parent, frame, (from + length / 2) / 2, length / 2 - from, 0, HEIGHT)
+	local cornice = frame * at(0, HEIGHT - 0.16, 0)
+	Build.part(parent, "Cornice", v(length, 0.32, WALL + 0.24), cornice, colors.paper, DECOR)
+end
+
+-- A flat column against a wall, with a metal foot. The frame's -Z is its front.
+function Architecture.pilaster(parent: Instance, frame: CFrame, height: number)
+	local function piece(name: string, size: Vector3, y: number, color: Color3)
+		Build.part(parent, name, size, frame * at(0, y, 0), color, DECOR)
+	end
+	piece("Pilaster", v(1.1, height, WALL + 0.5), height / 2, colors.paper)
+	piece("PilasterFoot", v(1.3, 0.7, WALL + 0.66), 0.35, colors.steel)
+end
+
+-- Fills a wide opening with panes between thin metal bars. A frosted band at the height of
+-- a patient on the couch keeps them private, and the clear glass above it shows who is
+-- in the room.
+function Architecture.glazing(parent: Instance, wall: CFrame, hole: Hole, frostedTop: number)
+	local function pane(name: string, bottom: number, top: number, transparency: number)
+		local place = wall * at(hole.x, (bottom + top) / 2, 0)
+		local glass = Build.part(parent, name, v(hole.width, top - bottom, 0.12), place, colors.glass)
+		glass.Transparency = transparency
+		glass.CastShadow = false
+	end
+	pane("FrostedGlass", hole.bottom, frostedTop, 0.25)
+	pane("ClearGlass", frostedTop, hole.top, 0.8)
+	local high = hole.top - hole.bottom
+	local count = math.max(1, math.round(hole.width / 3))
+	for index = 0, count do
+		local bar = wall * at(hole.x + (index / count - 0.5) * hole.width, hole.bottom + high / 2, 0)
+		Build.part(parent, "Mullion", v(0.16, high, 0.3), bar, colors.steel, DECOR)
+	end
+	for _, y in { hole.bottom, frostedTop, hole.top } do
+		local bar = wall * at(hole.x, y, 0)
+		Build.part(parent, "Mullion", v(hole.width + 0.16, 0.16, 0.34), bar, colors.steel, DECOR)
+	end
+end
+
+-- A lowered edge along a ceiling, with a thin line of light on its inner side.
+function Architecture.soffit(parent: Instance, frame: CFrame, length: number, light: Color3)
+	local drop, wide = 0.7, 1.6
+	local place = frame * at(0, HEIGHT - drop / 2, -wide / 2)
+	Build.part(parent, "Soffit", v(length, drop, wide), place, colors.paper, DECOR)
+	glow(parent, "Cove", v(length, 0.1, 0.08), frame * at(0, HEIGHT - 0.2, -wide - 0.05), light)
+end
+
+-- Oak slats over a wall: one panel, because the slats are in its picture.
+function Architecture.slatPanel(parent: Instance, frame: CFrame, size: Vector2)
+	local panel = frame * at(0, size.Y / 2, -0.08)
+	Build.part(parent, "SlatPanel", v(size.X, size.Y, 0.16), panel, colors.slats, DECOR)
+	for _, y in { 0.15, size.Y } do
+		local edge = frame * at(0, y, -0.1)
+		Build.part(parent, "SlatEdge", v(size.X + 0.2, 0.3, 0.24), edge, colors.wood, DECOR)
+	end
 end
 
 -- Glass, frame, sill and a half-open blind for a window opening.
@@ -162,11 +216,10 @@ function Architecture.floorBorder(parent: Instance, frame: CFrame, size: Vector2
 	end
 end
 
-function Architecture.plant(parent: Instance, x: number, z: number)
-	local frame = at(x, 0, z)
+local function builtPlant(parent: Model, frame: CFrame)
 	Build.column(parent, "Pot", 1.6, 1.4, frame * at(0, 0.7, 0), colors.stone)
 	Build.column(parent, "PotRim", 1.8, 0.2, frame * at(0, 1.42, 0), colors.stone)
-	Build.column(parent, "Stem", 0.22, 1.4, frame * at(0, 2, 0), colors.wood)
+	Build.column(parent, "Stem", 0.22, 1.4, frame * at(0, 2, 0), colors.bark)
 	for index, offset in { v(0, 3.3, 0), v(0.55, 2.6, 0.3), v(-0.55, 2.7, -0.2), v(0.1, 2.5, -0.6) } do
 		Build.part(
 			parent,
@@ -179,8 +232,37 @@ function Architecture.plant(parent: Instance, x: number, z: number)
 	end
 end
 
+function Architecture.plant(parent: Instance, x: number, z: number)
+	AssetLoader.place(parent, "Plant", at(x, 0, z), builtPlant)
+end
+
+-- A trunk that leans a little, and a crown of long leaves that bend down.
+local function builtPalm(parent: Model, frame: CFrame)
+	local top = at(0, 0, 0)
+	for index = 0, 4 do
+		local lean = frame * at(index * index * 0.09, 1.2 + index * 2.4, 0)
+		local wide = 1 - index * 0.1
+		Build.column(
+			parent,
+			"Trunk",
+			wide,
+			2.6,
+			lean * CFrame.Angles(0, 0, math.rad(-index * 3)),
+			colors.bark
+		)
+		top = lean
+	end
+	for index = 1, 8 do
+		local turn = top * at(0, 1.2, 0) * CFrame.Angles(0, math.rad(index * 45), 0)
+		local inner = turn * CFrame.Angles(math.rad(18), 0, 0) * at(0, 0, -1.5)
+		local outer = inner * at(0, 0, -1.5) * CFrame.Angles(math.rad(-46), 0, 0) * at(0, 0, -1.5)
+		Build.part(parent, "Leaf", v(1.1, 0.12, 3.2), inner, colors.leaf, DECOR)
+		Build.part(parent, "Leaf", v(0.8, 0.12, 3.2), outer, colors.leaf, DECOR)
+	end
+end
+
 -- Seats side by side on a metal beam, with arm rests at the ends.
-function Architecture.bench(parent: Instance, frame: CFrame, length: number)
+local function builtBench(parent: Model, frame: CFrame, length: number)
 	local count = math.max(2, math.round(length / 2.2))
 	local width = length / count
 	for index = 1, count do
@@ -199,6 +281,22 @@ function Architecture.bench(parent: Instance, frame: CFrame, length: number)
 	end
 end
 
+function Architecture.bench(parent: Instance, frame: CFrame, length: number)
+	AssetLoader.place(parent, "WaitingBench", frame, function(model, place)
+		builtBench(model, place, length)
+	end, v(length + 0.3, 3.4, 2.4))
+end
+
+local function builtCooler(parent: Model, frame: CFrame)
+	Build.part(parent, "CoolerBody", v(1.3, 3, 1.2), frame * at(0, 1.5, 0), colors.paper)
+	Build.column(parent, "CoolerBottle", 1.1, 1.5, frame * at(0, 3.75, 0), colors.glass).Transparency = 0.35
+	Build.part(parent, "CoolerTap", v(0.7, 0.24, 0.2), frame * at(0, 2.3, -0.66), colors.blue)
+end
+
+function Architecture.waterCooler(parent: Instance, frame: CFrame)
+	AssetLoader.place(parent, "WaterCooler", frame, builtCooler)
+end
+
 -- A framed picture with lines of text on a wall. The first line is its heading.
 function Architecture.picture(
 	parent: Instance,
@@ -210,7 +308,7 @@ function Architecture.picture(
 	Build.part(parent, "PictureFrame", v(size.X + 0.3, size.Y + 0.3, 0.1), frame, colors.frame, DECOR)
 	local sheet =
 		Build.part(parent, "Picture", v(size.X, size.Y, 0.08), frame * at(0, 0, -0.06), color, DECOR)
-	Build.sign(sheet, lines, colors.paper)
+	Build.sign(sheet, lines, Build.ink(color))
 end
 
 -- The clients keep the time on it right.
@@ -228,6 +326,10 @@ function Architecture.garden(parent: Instance, frame: CFrame, size: Vector2, doo
 	Build.part(parent, "Path", v(11, 1, 42), path, colors.stone)
 	local function tree(x: number, z: number, scale: number)
 		local foot = frame * at(x, -0.45, z)
+		if scale == 1 then
+			AssetLoader.place(parent, "PalmTree", foot, builtPalm)
+			return
+		end
 		Build.column(parent, "Trunk", 0.9 * scale, 6 * scale, foot * at(0, 3 * scale, 0), colors.bark)
 		for _, offset in { v(0, 7.4, 0), v(1.7, 6.2, 0.6), v(-1.5, 6.4, -0.7) } do
 			Build.part(

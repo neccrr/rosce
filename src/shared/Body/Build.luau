@@ -4,20 +4,22 @@
 local Build = {}
 
 Build.colors = {
-	floor = Color3.fromRGB(222, 229, 232),
-	aisle = Color3.fromRGB(196, 214, 220),
-	ceiling = Color3.fromRGB(250, 250, 250),
+	floor = Color3.fromRGB(246, 250, 255),
+	aisle = Color3.fromRGB(203, 220, 228),
+	ceiling = Color3.fromRGB(252, 252, 250),
 	light = Color3.fromRGB(255, 253, 244),
 	glass = Color3.fromRGB(170, 212, 232),
-	wood = Color3.fromRGB(190, 150, 110),
+	wood = Color3.fromRGB(237, 206, 164), -- the oak picture darkens it to #B98B63
+	slats = Color3.fromRGB(255, 240, 220),
 	leaf = Color3.fromRGB(74, 140, 92),
+	tile = Color3.fromRGB(250, 253, 254),
 	sheet = Color3.fromRGB(236, 243, 247),
 	mattress = Color3.fromRGB(104, 164, 182),
 	red = Color3.fromRGB(200, 60, 56),
 	vest = Color3.fromRGB(244, 244, 240),
-	wall = Color3.fromRGB(245, 247, 248),
+	wall = Color3.fromRGB(239, 236, 230),
 	trim = Color3.fromRGB(15, 118, 110),
-	steel = Color3.fromRGB(176, 186, 194),
+	steel = Color3.fromRGB(203, 213, 225),
 	dark = Color3.fromRGB(40, 54, 68),
 	paper = Color3.fromRGB(255, 255, 255),
 	marker = Color3.fromRGB(20, 160, 150),
@@ -36,8 +38,11 @@ Build.colors = {
 	screen = Color3.fromRGB(125, 211, 252),
 	-- The colour of a part of the hospital: on its floor, door and signs.
 	teal = Color3.fromRGB(13, 148, 136),
-	blue = Color3.fromRGB(14, 116, 190),
-	amber = Color3.fromRGB(217, 119, 6),
+	sky = Color3.fromRGB(14, 165, 233), -- exam rooms
+	blue = Color3.fromRGB(37, 99, 235), -- X-ray, laboratory and vital signs
+	mint = Color3.fromRGB(20, 184, 166), -- protective equipment
+	amber = Color3.fromRGB(245, 158, 11), -- take care
+	coral = Color3.fromRGB(239, 68, 68), -- emergencies
 }
 
 -- What each colour is made of. Everything else is smooth plastic.
@@ -56,9 +61,22 @@ local madeOf: { [string]: Enum.Material } = {
 	rug = Enum.Material.Carpet,
 	lawn = Enum.Material.Grass,
 	bark = Enum.Material.Wood,
+	slats = Enum.Material.WoodPlanks,
+	tile = Enum.Material.CeramicTiles,
+}
+-- The pictures on top of them, from src/materials. Each goes with exactly one material.
+local VARIANTS: { [string]: string } = {}
+local pictured: { [string]: string } = {
+	floor = "HospitalTerrazzo",
+	ceiling = "HospitalCeiling",
+	wood = "HospitalOak",
+	slats = "HospitalOakSlats",
+	tile = "HospitalWallTile",
 }
 for name, material in madeOf do
-	MATERIALS[(Build.colors :: any)[name]:ToHex()] = material
+	local key = (Build.colors :: any)[name]:ToHex()
+	MATERIALS[key] = material
+	VARIANTS[key] = pictured[name]
 end
 
 export type PartOptions = {
@@ -83,7 +101,11 @@ function Build.part(
 	part.Size = size
 	part.CFrame = cframe
 	part.Color = color
-	part.Material = settings.material or MATERIALS[color:ToHex()] or Enum.Material.SmoothPlastic
+	local key = color:ToHex()
+	part.Material = settings.material or MATERIALS[key] or Enum.Material.SmoothPlastic
+	if not settings.material then
+		part.MaterialVariant = VARIANTS[key] or ""
+	end
 	part.TopSurface = Enum.SurfaceType.Smooth
 	part.BottomSurface = Enum.SurfaceType.Smooth
 	part.Shape = settings.shape or Enum.PartType.Block
@@ -113,6 +135,20 @@ function Build.column(
 		color,
 		{ shape = Enum.PartType.Cylinder, collide = false }
 	)
+end
+
+-- Black or white, whichever can be read on `color`.
+function Build.ink(color: Color3): Color3
+	local light = color.R * 0.3 + color.G * 0.59 + color.B * 0.11
+	return if light > 0.6 then Build.colors.night else Build.colors.paper
+end
+
+-- A picture on the front (-Z) face of a part.
+function Build.picture(part: Part, id: string)
+	local decal = Instance.new("Decal")
+	decal.Face = Enum.NormalId.Front
+	decal.Texture = id
+	decal.Parent = part
 end
 
 -- Text on the front (-Z) face of a part.

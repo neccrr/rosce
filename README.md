@@ -205,6 +205,23 @@ The pictures are [Lucide](https://lucide.dev) icons (ISC licence), from the spri
 
 The game builds the coat and PPE from simple parts. To use meshes instead, make a folder `Assets/Gear` in ReplicatedStorage and put an `Accessory` in it named `Coat`, `N95`, `FaceShield` or `Gloves`. The `Accessory` needs a `Handle` with the attachment it hangs from. The game then uses it for that item and keeps the built version for the rest. The name badge is always added.
 
+### Your own hospital models
+
+Each prop comes from the best source there is: your model, then a mesh from the Creator Store, then a version built from parts. The game never waits for a mesh, and keeps the built version if one does not load.
+
+To use your own model, make a folder `Assets/Hospital` in ReplicatedStorage and put a `Model` in it with one of these names. The game scales it to fit the box, stands it on the floor and removes any scripts in it.
+
+| Name | Box (studs) | A free model that fits |
+|---|---|---|
+| `Plant` | 3.4 × 5 × 3.4 | [Potted Plant](https://create.roblox.com/store/asset/8704290264) by d_ytme |
+| `PalmTree` | 11 × 15 × 11 | [Palm Tree (Realistic)](https://create.roblox.com/store/asset/10562894034) by natty_buggg |
+| `WaterCooler` | 1.5 × 4.7 × 1.5 | [Water cooler](https://create.roblox.com/store/asset/8512549407) by SamvelGamersYT |
+| `WaitingBench` | length of the bench × 3.4 × 2.4 | [Hospital Waiting Chairs](https://create.roblox.com/store/asset/1431897996) by Cake_Boy22 |
+
+If a model faces the wrong way, give it a number attribute `Turn` with the degrees to turn it, such as 90.
+
+`AssetRegistry` lists every asset the building uses and where it was found. The floor, wall, wood and ceiling pictures are material variants in `src/materials`, because Roblox does not let scripts set them.
+
 ### Your own patients and sounds
 
 - **Patients:** put R15 models named `Man`, `Woman` or `Child` in `Assets/Patients` in ReplicatedStorage. Without them, the game builds its own.

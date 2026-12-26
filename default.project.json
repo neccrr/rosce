@@ -6,6 +6,10 @@
     "ReplicatedStorage": {
       "Shared": { "$path": "src/shared" }
     },
+    "MaterialService": {
+      "$path": "src/materials",
+      "$properties": { "Use2022Materials": true }
+    },
     "ServerScriptService": {
       "Server": { "$path": "src/server" }
     },
@@ -38,7 +42,7 @@
         "Ambient": [0.415, 0.427, 0.447],
         "OutdoorAmbient": [0.518, 0.541, 0.573],
         "Brightness": 2,
-        "ClockTime": 10.75,
+        "ClockTime": 10.5,
         "Technology": "ShadowMap",
         "GlobalShadows": true
       }
