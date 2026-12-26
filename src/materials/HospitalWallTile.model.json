@@ -1,0 +1,9 @@
+{
+	"className": "MaterialVariant",
+	"properties": {
+		"BaseMaterial": "CeramicTiles",
+		"ColorMap": "rbxassetid://13771721947",
+		"StudsPerTile": 3,
+		"MaterialPattern": "Regular"
+	}
+}
