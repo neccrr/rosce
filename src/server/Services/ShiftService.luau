@@ -36,6 +36,11 @@ local ARRIVAL_MARGIN = 0.75 -- seconds; the player's screen may be slightly ahea
 
 local openAll = ClinicConfig.openAllInStudio and RunService:IsStudio()
 
+local loadProblem = {
+	ID = "Progresmu belum bisa dimuat. Kami terus mencoba, dan hasil baru tetap disimpan.",
+	EN = "Your progress could not be loaded yet. We keep trying, and new results are still saved.",
+}
+
 local ShiftService = {}
 
 local generator = Random.new()
@@ -54,7 +59,8 @@ local function sendProfile(player: Player)
 	local profile = ProfileService.get(player.UserId)
 	local rank = Progress.rank(profile.xp)
 	GearService.setTitle(player, ClinicConfig.ranks[rank].title.ID)
-	Remotes.get("ClinicProfile"):FireClient(player, profile, openDepartments(player))
+	Remotes.get("ClinicProfile")
+		:FireClient(player, profile, openDepartments(player), ProfileService.isLoaded(player.UserId))
 end
 
 local function notice(player: Player, text: Types.Text?)
@@ -215,6 +221,14 @@ function ShiftService.start(isBusy: (Player) -> boolean)
 		end)
 	end
 
+	-- After time has changed a shift by itself.
+	local function onTick(run: Run)
+		update(run)
+		if run.machine.phase == "report" then
+			announceTeams()
+		end
+	end
+
 	listen("ClientReady", function(player)
 		sendProfile(player)
 		announceTeams()
@@ -248,7 +262,9 @@ function ShiftService.start(isBusy: (Player) -> boolean)
 			return
 		end
 		local machine = run.machine
-		ShiftMachine.tick(machine, now())
+		if ShiftMachine.tick(machine, now()) then
+			onTick(run)
+		end
 		local place = ShiftMachine.placeFor(machine, action)
 		if not place then
 			return
@@ -315,7 +331,10 @@ function ShiftService.start(isBusy: (Player) -> boolean)
 		notice(player, text)
 	end)
 	listen("RoomDecorate", function(player, slot, item)
-		local ok, text = RoomService.decorate(player, slot, item)
+		local ok, text = RoomService.decorate(player, slot, item, function(refusal)
+			notice(player, refusal)
+			sendProfile(player)
+		end)
 		notice(player, text)
 		if ok then
 			sendProfile(player)
@@ -331,8 +350,16 @@ function ShiftService.start(isBusy: (Player) -> boolean)
 
 	local function onPlayer(player: Player)
 		GearService.watch(player)
-		ProfileService.load(player.UserId)
-		sendProfile(player)
+		local isTold = false
+		local isHere = ProfileService.load(player.UserId, function()
+			if not isTold then
+				isTold = true
+				notice(player, loadProblem)
+			end
+		end)
+		if isHere then
+			sendProfile(player)
+		end
 	end
 	Players.PlayerAdded:Connect(onPlayer)
 	for _, player in Players:GetPlayers() do
@@ -340,7 +367,7 @@ function ShiftService.start(isBusy: (Player) -> boolean)
 	end
 	Players.PlayerRemoving:Connect(function(player)
 		leave(player)
-		PartyService.forget(player)
+		PartyService.leave(player)
 		RoomService.release(player)
 		ProfileService.forget(player.UserId)
 		GearService.forget(player)
@@ -351,10 +378,7 @@ function ShiftService.start(isBusy: (Player) -> boolean)
 			task.wait(TICK_SECONDS)
 			eachRun(function(run)
 				if ShiftMachine.tick(run.machine, now()) then
-					update(run)
-					if run.machine.phase == "report" then
-						announceTeams()
-					end
+					onTick(run)
 				end
 			end)
 			PatientService.tick(now())

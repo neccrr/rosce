@@ -207,7 +207,11 @@ local InstanceLibrary = {
 -- DataStore ------------------------------------------------------------------
 harness.stored = {}
 harness.storeFailures = 0 -- how many upcoming calls fail
+harness.storeDelay = 0 -- seconds before a call reads or writes
 local function maybeFail()
+	if harness.storeDelay > 0 then
+		task.wait(harness.storeDelay)
+	end
 	if harness.storeFailures > 0 then
 		harness.storeFailures -= 1
 		error("the DataStore is not answering")
@@ -222,6 +226,7 @@ method("DataStoreService", "GetDataStore", function()
 	function store:UpdateAsync(key, transform)
 		maybeFail()
 		harness.stored[key] = transmit(transform(harness.stored[key]), "stored")
+		return transmit(harness.stored[key], "stored")
 	end
 	return store
 end)

@@ -23,7 +23,7 @@ local function equal(actual, expected, label)
 	end
 end
 
-local files = { "scoring", "anthropometry", "content", "stations", "clinic", "game", "shift" }
+local files = { "scoring", "anthropometry", "content", "stations", "clinic", "game", "shift", "saving" }
 for _, file in if #process.args > 0 then process.args else files do
 	test(`{file} tests can start`, function()
 		require(`./{file}`)(test, equal)

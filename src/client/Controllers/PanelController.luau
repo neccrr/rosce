@@ -155,8 +155,9 @@ function PanelController.refresh()
 	renderRequest()
 end
 
-function PanelController.setProfile(new: Profile)
-	if not profile then
+-- `useVolumes` is for the moment the saved progress arrives.
+function PanelController.setProfile(new: Profile, useVolumes: boolean)
+	if useVolumes then
 		for group, volume in new.settings do
 			AudioController.setVolume(group, volume)
 		end
@@ -230,6 +231,11 @@ function PanelController.start(language: () -> (), onChange: () -> ())
 		onTeams()
 	end)
 	Remotes.get("TeamRequest").OnClientEvent:Connect(function(id, name, seconds)
+		for _, waiting in requests do
+			if waiting.id == id then
+				return
+			end
+		end
 		local new = { id = id, name = name }
 		table.insert(requests, new)
 		AudioController.play("good")

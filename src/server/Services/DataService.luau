@@ -15,8 +15,9 @@ local SCHEMA_VERSION = 1
 
 local DataService = {}
 
-local store: Store.Store = { store = nil }
+local store: Store.Store = { store = nil, waiting = {} }
 local cache: { [number]: Best } = {}
+local loaded: { [number]: boolean } = {}
 
 local function mergeInto(target: Best, source: any)
 	if type(source) ~= "table" then
@@ -46,9 +47,14 @@ end
 function DataService.load(userId: number)
 	local best: Best = cache[userId] or {}
 	cache[userId] = best
-	local saved = Store.load(store, userId)
-	if type(saved) == "table" then
-		mergeInto(best, saved.best)
+	local ok, saved = Store.load(store, userId, function()
+		return cache[userId] == best
+	end)
+	if ok then
+		loaded[userId] = true
+		if type(saved) == "table" then
+			mergeInto(best, saved.best)
+		end
 	end
 end
 
@@ -58,9 +64,11 @@ end
 
 function DataService.forget(userId: number)
 	cache[userId] = nil
+	loaded[userId] = nil
 end
 
--- Returns true if this is the player's new best. Saving goes on in the background.
+-- Returns true if this is the player's new best, as far as the saved scores are known.
+-- Saving goes on in the background.
 function DataService.submit(userId: number, station: string, record: Types.BestScore): boolean
 	local best = cache[userId] or {}
 	cache[userId] = best
@@ -76,7 +84,7 @@ function DataService.submit(userId: number, station: string, record: Types.BestS
 		mergeInto(merged, { [station] = record })
 		return { version = SCHEMA_VERSION, best = merged }
 	end)
-	return true
+	return loaded[userId] == true
 end
 
 return DataService

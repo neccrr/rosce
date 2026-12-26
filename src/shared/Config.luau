@@ -48,6 +48,7 @@ local Config = {
 		name = "OsceBestScores_v1",
 		attempts = 4,
 		firstRetryDelay = 1,
+		reloadAfter = 20, -- seconds between rounds when the saved progress cannot be read
 	},
 }
 

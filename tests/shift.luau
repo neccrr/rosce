@@ -13,6 +13,7 @@ return function(test, equal)
 	local KEY = `player_{USER}`
 	harness.stored = {}
 	harness.stored[KEY] = { version = 1, xp = 990, coins = 10, patients = 7, cured = 6, shifts = 1 }
+	harness.stored[KEY].settings = { ambience = 0.25 }
 	harness.reset()
 
 	local server = harness.context()
@@ -27,13 +28,21 @@ return function(test, equal)
 	local Conditions = server.require(harness.Shared.Content.Clinic.Conditions)
 
 	server.run(harness.Server.Main)
+	harness.storeDelay = 0.03 -- the player's screen is ready before the progress is
+	harness.played = {}
 	local player = harness.join(USER)
 	local character = player.Character
 	local client = harness.context()
 	local clientThread = task.spawn(function()
 		client.run(harness.Client.Main)
 	end)
-	harness.settle()
+	harness.settle(0.15)
+	harness.storeDelay = 0
+	test("saved volumes are used when the progress arrives late, without a sound of coins", function()
+		equal(received.ClinicProfile[3], true)
+		equal(harness.game:GetService("SoundService").Master.Ambience.Volume, 0.25)
+		equal(harness.played.coins, nil)
+	end)
 
 	local building = harness.Workspace.OsceWorld.Building
 	local screens = player.PlayerGui
@@ -415,6 +424,9 @@ return function(test, equal)
 		act("TeamAsk", USER)
 		press("DeclineTeam", "Panels")
 		equal(inbox.ClinicState, nil)
+		act("TeamAsk", USER) -- too soon after a no
+		equal(screens.Panels:FindFirstChild("AcceptTeam", true), nil)
+		harness.advance(21)
 		act("TeamAsk", USER)
 		assert(shows("Sari ingin membantu", "Panels"), "the question")
 		press("AcceptTeam", "Panels")

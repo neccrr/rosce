@@ -32,8 +32,10 @@ local SAVE_AFTER = 4 -- seconds, so that clicking through choices is one save
 
 local ProfileService = {}
 
-local store: Store.Store = { store = nil }
-local profiles: { [number]: Profile } = {}
+local store: Store.Store = { store = nil, waiting = {} }
+local profiles: { [number]: Profile } = {} -- only the ones that have loaded
+local early: { [number]: Profile } = {} -- what happened before that, not saved yet
+local loading: { [number]: {} } = {} -- a new table for every visit
 local unsaved: { [number]: Choices } = {}
 
 local function empty(): Profile
@@ -90,20 +92,33 @@ local function merge(target: any, source: any)
 	end)
 end
 
-local function save(userId: number, change: (any) -> ())
+local function save(userId: number, change: (any) -> (), onSaved: ((saved: any) -> ())?)
 	Store.update(store, userId, function(old: any)
 		local total: any = empty()
 		merge(total, old)
 		change(total)
 		total.version = SCHEMA_VERSION
 		return total
-	end)
+	end, onSaved)
 end
 
 local function profileOf(userId: number): Profile
-	local profile = profiles[userId] or empty()
-	profiles[userId] = profile
+	local profile = profiles[userId] or early[userId]
+	if not profile then
+		profile = empty()
+		early[userId] = profile
+	end
 	return profile
+end
+
+local function saveEarly(userId: number)
+	local gains = early[userId]
+	if gains then
+		early[userId] = nil
+		save(userId, function(total)
+			merge(total, gains)
+		end)
+	end
 end
 
 local function flush(userId: number)
@@ -120,31 +135,55 @@ function ProfileService.start()
 	store = Store.open(ClinicConfig.dataStore)
 end
 
-function ProfileService.load(userId: number)
-	local saved = Store.load(store, userId)
-	-- What happened while the saved progress was loading comes on top of it.
+-- Waits for the saved progress. False when the player left before it came.
+function ProfileService.load(userId: number, onFailure: () -> ()): boolean
+	local visit = {}
+	loading[userId] = visit
+	local ok, saved = Store.load(store, userId, function()
+		return loading[userId] == visit
+	end, onFailure)
+	if not ok then
+		return false
+	end
 	local total = empty()
 	merge(total, saved)
-	merge(total, profiles[userId])
+	-- What happened while the saved progress was loading comes on top of it.
+	merge(total, early[userId])
+	for slot, item in total.room do
+		if item ~= "" and not total.owned[item] then
+			total.room[slot] = nil -- a purchase that did not go through
+		end
+	end
 	profiles[userId] = total
+	saveEarly(userId)
+	return true
+end
+
+function ProfileService.isLoaded(userId: number): boolean
+	return profiles[userId] ~= nil
 end
 
 function ProfileService.get(userId: number): Profile
-	return profiles[userId] or empty()
+	return profiles[userId] or early[userId] or empty()
 end
 
 -- `gains` holds amounts, and maybe `codex` with percentages.
 function ProfileService.earn(userId: number, gains: { [string]: any })
 	merge(profileOf(userId), gains)
-	save(userId, function(total)
-		merge(total, gains)
-	end)
+	if profiles[userId] then
+		save(userId, function(total)
+			merge(total, gains)
+		end)
+	end
 end
 
--- Buys a decoration once. False when there are not enough coins.
-function ProfileService.buy(userId: number, item: string, price: number): boolean
-	local profile = profileOf(userId)
-	if profile.owned[item] then
+-- Buys a decoration once. False when there are not enough coins. The stored coins have the
+-- last word: `onRefused` runs when another server has spent them in the meantime.
+function ProfileService.buy(userId: number, item: string, price: number, onRefused: () -> ()): boolean
+	local profile = profiles[userId]
+	if not profile then
+		return false
+	elseif profile.owned[item] then
 		return true
 	elseif profile.coins < price then
 		return false
@@ -152,9 +191,15 @@ function ProfileService.buy(userId: number, item: string, price: number): boolea
 	profile.coins -= price
 	profile.owned[item] = true
 	save(userId, function(total)
-		if not total.owned[item] then
-			total.coins = math.max(0, total.coins - price)
+		if not total.owned[item] and total.coins >= price then
+			total.coins -= price
 			total.owned[item] = true
+		end
+	end, function(saved)
+		if type(saved) == "table" and not saved.owned[item] and profiles[userId] == profile then
+			profile.coins = saved.coins
+			profile.owned[item] = nil
+			onRefused()
 		end
 	end)
 	return true
@@ -175,7 +220,19 @@ end
 -- When the player leaves.
 function ProfileService.forget(userId: number)
 	flush(userId)
+	saveEarly(userId)
 	profiles[userId] = nil
+	loading[userId] = nil
+end
+
+-- When the server closes.
+function ProfileService.flushAll()
+	for userId in table.clone(unsaved) do
+		flush(userId)
+	end
+	for userId in table.clone(early) do
+		saveEarly(userId)
+	end
 end
 
 return ProfileService

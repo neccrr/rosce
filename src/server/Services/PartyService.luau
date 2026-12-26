@@ -16,6 +16,7 @@ local PartyService = {}
 type Request = { doctor: number, expiresAt: number }
 
 local requests: { [number]: Request } = {} -- one for each player who asks
+local askedAt: { [number]: { [number]: number } } = {} -- by player, then by doctor
 
 local function notice(player: Player, id: string, en: string)
 	Remotes.get("Notice"):FireClient(player, { ID = id, EN = en })
@@ -23,6 +24,12 @@ end
 
 function PartyService.forget(player: Player)
 	requests[player.UserId] = nil
+end
+
+-- When the player leaves the game.
+function PartyService.leave(player: Player)
+	PartyService.forget(player)
+	askedAt[player.UserId] = nil
 end
 
 -- Tells everyone which shifts can still be joined. A team's id is its doctor's.
@@ -43,6 +50,14 @@ function PartyService.ask(player: Player, doctor: Player?)
 	if open and open.doctor == doctor.UserId and now < open.expiresAt then
 		return
 	end
+	-- Nobody can keep ringing at the same doctor, also not after a no.
+	local times = askedAt[player.UserId] or {}
+	askedAt[player.UserId] = times
+	if now < (times[doctor.UserId] or 0) + ClinicConfig.teamRequestSeconds then
+		notice(player, "Tunggu sebentar sebelum meminta lagi.", "Wait a moment before you ask again.")
+		return
+	end
+	times[doctor.UserId] = now
 	requests[player.UserId] = { doctor = doctor.UserId, expiresAt = now + ClinicConfig.teamRequestSeconds }
 	Remotes.get("TeamRequest")
 		:FireClient(doctor, player.UserId, player.DisplayName, ClinicConfig.teamRequestSeconds)

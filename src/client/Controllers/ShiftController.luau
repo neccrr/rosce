@@ -31,6 +31,7 @@ local ShiftController = {}
 
 local snapshot: ShiftMachine.Snapshot? = nil
 local profile: PanelController.Profile? = nil
+local hasLoaded = false -- the saved progress has arrived
 local departments: { string } = {} -- the open ones
 local hud: HUDController.HUD? = nil
 local windows: any = nil -- the layer that the windows are drawn on
@@ -449,14 +450,16 @@ function ShiftController.start(onActive: (boolean) -> (), onProfile: () -> ())
 	connectRooms()
 	PatientActors.start()
 
-	Remotes.get("ClinicProfile").OnClientEvent:Connect(function(new, open)
-		if profile and new.xp > profile.xp then
+	Remotes.get("ClinicProfile").OnClientEvent:Connect(function(new, open, isLoaded)
+		-- The first saved progress is not a reward.
+		if profile and hasLoaded and new.xp > profile.xp then
 			local isPromoted = Progress.rank(new.xp) > Progress.rank(profile.xp)
 			AudioController.play(if isPromoted then "fanfare" else "coins")
 		end
 		profile = new
 		departments = open
-		PanelController.setProfile(new)
+		PanelController.setProfile(new, isLoaded and not hasLoaded)
+		hasLoaded = isLoaded
 		if hud then
 			hud:setProfile(new)
 		end

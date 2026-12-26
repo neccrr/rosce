@@ -114,8 +114,13 @@ function RoomService.assign(player: Player): string?
 end
 
 -- Puts a decoration in its place, and buys it the first time. `item` nil takes away
--- what is there.
-function RoomService.decorate(player: Player, slotId: any, itemId: any): (boolean, Types.Text?)
+-- what is there. `onRefused` runs later if the purchase does not go through after all.
+function RoomService.decorate(
+	player: Player,
+	slotId: any,
+	itemId: any,
+	onRefused: (Types.Text) -> ()
+): (boolean, Types.Text?)
 	local slot = Decor.slot(slotId)
 	local room = RoomService.of(player)
 	if not slot then
@@ -126,7 +131,18 @@ function RoomService.decorate(player: Player, slotId: any, itemId: any): (boolea
 	local item = Decor.item(slot, itemId)
 	if itemId ~= nil and not item then
 		return false, nil
-	elseif item and not ProfileService.buy(player.UserId, item.id, item.price) then
+	end
+	local function refuse()
+		if item and ProfileService.get(player.UserId).room[slot.id] == item.id then
+			ProfileService.choose(player.UserId, "room", slot.id, "")
+		end
+		local current = RoomService.of(player)
+		if current then
+			dress(current)
+		end
+		onRefused(tooFewCoins)
+	end
+	if item and not ProfileService.buy(player.UserId, item.id, item.price, refuse) then
 		return false, tooFewCoins
 	end
 	ProfileService.choose(player.UserId, "room", slot.id, if item then item.id else "")

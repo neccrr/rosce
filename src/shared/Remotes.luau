@@ -34,7 +34,7 @@ Remotes.names = {
 	"ExamReport", -- (ExamReport)
 	"SessionEnded", -- ()
 	"ClinicState", -- (Snapshot?, Outcome?), nil when the shift is over
-	"ClinicProfile", -- (Profile, open departments)
+	"ClinicProfile", -- (Profile, open departments, whether the saved progress has loaded)
 	"TeamList", -- ({ Team }), shifts that can be joined
 	"TeamRequest", -- (user id, name, seconds to answer)
 	"Notice", -- (Text), a short message
