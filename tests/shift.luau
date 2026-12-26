@@ -493,6 +493,34 @@ return function(test, equal)
 		equal(room("Consult8"):GetAttribute("Owner"), nil)
 	end)
 
+	test("on a phone every button is large enough for a finger", function()
+		harness.setScreen(750, 332, true)
+		harness.settle()
+		local Theme = client.require(harness.Client.UI.UITheme)
+		equal(Theme.compact, true)
+		local function check(layer)
+			for _, button in screens[layer]:GetDescendants() do
+				local size = if button:IsA("GuiButton") then button.Size.Y else nil
+				if size and size.Scale == 0 then
+					assert(
+						size.Offset * Theme.scale >= 44,
+						`{button.Name} is {size.Offset * Theme.scale} high`
+					)
+				end
+			end
+		end
+		check("OsceGui")
+		for _, name in { "settings", "codex", "teams", "room" } do
+			press("open_" .. name, "OsceGui")
+			check("Panels")
+			press("CloseWindow", "Panels")
+		end
+		harness.setScreen(1280, 720, false)
+		harness.settle()
+		equal(Theme.compact, false)
+		equal(Theme.touch, 44)
+	end)
+
 	test("the case book, the volumes and the decorations are saved", function()
 		press("open_codex", "OsceGui")
 		local solved = received.ClinicProfile[1].codex
@@ -504,13 +532,36 @@ return function(test, equal)
 		assert(shows("Pertanyaan kunci", "Panels"), "page")
 		press("CloseWindow", "Panels")
 		press("open_settings", "OsceGui")
-		press("SettingsLanguage", "Panels")
+		local function choose(name, index)
+			local row = screens.Panels:FindFirstChild("Setting_" .. name, true)
+			harness.signal(row.Options[`option_{index}`], "Activated"):Fire()
+			harness.settle()
+		end
+		choose("language", 2)
 		assert(shows("Settings", "Panels"), "English")
-		press("SettingsLanguage", "Panels")
-		local volume = screens.Panels:FindFirstChild("Volume_ambience", true)
-		harness.signal(volume.Steps.step_0, "Activated"):Fire()
+		choose("language", 1)
+		assert(shows("Pengaturan", "Panels"), "Indonesian")
+		choose("path", 2)
+		-- Drag the slider: from half to a quarter, and further than its left end.
+		local roblox = harness.roblox
+		local Input = harness.game:GetService("UserInputService")
+		local slider = screens.Panels:FindFirstChild("Setting_ambience", true).Slider
+		local ambience = harness.game:GetService("SoundService").Master.Ambience
+		local finger = { UserInputType = roblox.Enum.UserInputType.Touch }
+		finger.Position = roblox.Vector3.new(640, 0, 0)
+		harness.signal(slider, "InputBegan"):Fire(finger)
+		equal(ambience.Volume, 0.5)
+		finger.Position = roblox.Vector3.new(320, 0, 0)
+		harness.signal(Input, "InputChanged"):Fire(finger)
+		equal(ambience.Volume, 0.25)
+		finger.Position = roblox.Vector3.new(-50, 0, 0)
+		harness.signal(Input, "InputChanged"):Fire(finger)
+		harness.signal(Input, "InputEnded"):Fire(finger)
 		harness.settle()
-		equal(harness.game:GetService("SoundService").Master.Ambience.Volume, 0)
+		equal(ambience.Volume, 0)
+		finger.Position = roblox.Vector3.new(640, 0, 0)
+		harness.signal(Input, "InputChanged"):Fire(finger)
+		equal(ambience.Volume, 0) -- let go
 		press("CloseWindow", "Panels")
 		local ProfileService = server.require(harness.Server.Services.ProfileService)
 		ProfileService.forget(USER)
@@ -518,6 +569,8 @@ return function(test, equal)
 		local saved = harness.stored[KEY]
 		equal(saved.version, 2)
 		equal(saved.settings.ambience, 0)
+		equal(saved.settings.path, 0)
+		equal(saved.settings.language, 0)
 		equal(saved.room.desk, "desk_cactus")
 		equal(saved.owned.desk_cactus, true)
 		assert(saved.codex[id] == 100, "best result")

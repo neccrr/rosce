@@ -46,7 +46,7 @@ Press **Gabung Tim** in the menu to help in another player's shift, up to four i
 
 - **Ruangku:** claim one of the eight exam rooms. Your name goes on the door, and your decorations appear in it. The 20 decorations cost 40 to 600 coins and stay yours. The room itself is free again when you leave.
 - **Buku Kasus:** each condition you treat correctly opens a page with its key questions, tests, treatment and lesson, and your best result.
-- **Pengaturan:** a master volume, and separate ones for effects and for ambience and music.
+- **Pengaturan:** sliders for the master volume, the effects, and the ambience and music; graphics (High or Mobile Saver); the path on the floor; and the language. All of them are saved. Phones and tablets start with Mobile Saver.
 
 ## OSCE stations
 

@@ -10,7 +10,9 @@ local Shared = ReplicatedStorage.Shared
 local Client = script.Parent.Parent
 local AudioController = require(script.Parent.AudioController)
 local Choices = require(Shared.Content.Clinic.Choices)
+local ClinicConfig = require(Shared.Clinic.ClinicConfig)
 local ClinicPatient = require(script.Parent.ClinicPatient)
+local GraphicsController = require(script.Parent.GraphicsController)
 local HUDController = require(script.Parent.HUDController)
 local Locale = require(script.Parent.Locale)
 local Make = require(Client.UI.Make)
@@ -20,6 +22,7 @@ local PatientActors = require(script.Parent.PatientActors)
 local Progress = require(Shared.Clinic.Progress)
 local Remotes = require(Shared.Remotes)
 local RoomController = require(script.Parent.RoomController)
+local Codex = require(Shared.Clinic.Codex)
 local ShiftMachine = require(Shared.Clinic.ShiftMachine)
 local ShiftResults = require(Client.UI.ShiftResults)
 
@@ -40,7 +43,8 @@ local open: string? = nil -- "tablet" | "gear"
 local drawn: string? = nil -- the window drawn last, so that only a new one slides in
 local draft: TabletUI.Draft = TabletUI.newDraft()
 local scrolls: { [string]: Vector2 } = {}
-local unread = false
+local unread = false -- a result that has not been read
+local unreadPages = false -- a new page in the case book
 local confirming = false
 
 local render: () -> ()
@@ -216,17 +220,19 @@ end
 
 function render()
 	local current, bars = snapshot, hud
-	Make.clear(windows)
 	hudLayer.Parent.Enabled = current ~= nil
 	updatePrompts()
 	if not current or not bars then
+		Make.clear(windows, drawn ~= nil)
+		GraphicsController.focus("shift", false)
 		drawn = nil
 		ClinicPatient.clear()
 		RoomController.guideAt(nil, "")
 		return
 	end
 	bars:setSnapshot(current, goalText(current))
-	bars:setUnread(unread)
+	bars:setUnread("Chart", unread)
+	bars:setUnread("Codex", unreadPages)
 	bars:setConfirming(confirming)
 
 	-- Windows that no longer fit the stage close by themselves.
@@ -238,6 +244,8 @@ function render()
 	local window: string? = if current.phase == "patient" then open else current.phase
 	local animate = window ~= drawn
 	drawn = window
+	Make.clear(windows, window == nil)
+	GraphicsController.focus("shift", window ~= nil)
 	if current.card then
 		ShiftResults.renderCard(windows, current.card, function()
 			send("ClinicNext")
@@ -410,6 +418,17 @@ local function onState(new: ShiftMachine.Snapshot?, outcome: ShiftMachine.Outcom
 	end
 end
 
+-- The names of the departments in `after` that were closed before.
+local function newDepartments(before: { string }, after: { string }): { string }
+	local names = {}
+	for _, department in Choices.departments do
+		if table.find(after, department.id) and not table.find(before, department.id) then
+			table.insert(names, Locale.pick(department.short))
+		end
+	end
+	return names
+end
+
 function ShiftController.profile(): PanelController.Profile?
 	return profile
 end
@@ -442,6 +461,11 @@ function ShiftController.start(onActive: (boolean) -> (), onProfile: () -> ())
 	})
 	hud = HUDController.new(hudLayer, {
 		chart = openChart,
+		codex = function()
+			unreadPages = false
+			render()
+			PanelController.open("codex")
+		end,
 		settings = function()
 			PanelController.open("settings")
 		end,
@@ -453,8 +477,21 @@ function ShiftController.start(onActive: (boolean) -> (), onProfile: () -> ())
 	Remotes.get("ClinicProfile").OnClientEvent:Connect(function(new, open, isLoaded)
 		-- The first saved progress is not a reward.
 		if profile and hasLoaded and new.xp > profile.xp then
-			local isPromoted = Progress.rank(new.xp) > Progress.rank(profile.xp)
+			local rank = Progress.rank(new.xp)
+			local isPromoted = rank > Progress.rank(profile.xp)
 			AudioController.play(if isPromoted then "fanfare" else "coins")
+			if isPromoted then
+				PanelController.promote(
+					Locale.pick(ClinicConfig.ranks[rank].title),
+					newDepartments(departments, open)
+				)
+			end
+			if snapshot and Codex.count(new.codex) > Codex.count(profile.codex) then
+				unreadPages = true
+				if hud then
+					hud:setUnread("Codex", true)
+				end
+			end
 		end
 		profile = new
 		departments = open

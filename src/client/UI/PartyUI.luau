@@ -18,7 +18,7 @@ local function teamRow(team: Team, asked: boolean, order: number, onAsk: () -> (
 	local row = Make.new("Frame", {
 		Name = `team_{team.id}`,
 		BackgroundColor3 = Theme.raised,
-		Size = UDim2.new(1, 0, 0, 66),
+		Size = UDim2.new(1, 0, 0, Theme.touch + 22),
 		LayoutOrder = order,
 	}, { Make.corner(), Make.padding(14, 0) })
 	Icons.new("users", 28, Theme.accent, {
@@ -86,6 +86,9 @@ function PartyUI.render(
 			onAsk(team.id)
 		end).Parent = list
 	end
+	if animate then
+		Theme.stagger(list, 0.1)
+	end
 end
 
 -- "Someone wants to help": a small card that leaves the view and the controls free.
@@ -94,7 +97,7 @@ function PartyUI.renderRequest(parent: Instance, request: Request, onAnswer: (bo
 		Name = "TeamRequest",
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, 144),
-		Size = UDim2.fromOffset(470, 104),
+		Size = UDim2.fromOffset(470, 60 + Theme.touch),
 		Parent = parent,
 	}, { Make.padding(16, 10) })
 	Make.text(Locale.get("wantsToJoin", request.name), {

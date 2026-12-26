@@ -57,13 +57,13 @@ for className, names in
 		RemoteEvent = { "OnServerEvent", "OnClientEvent" },
 		ClickDetector = { "MouseClick", "MouseHoverEnter", "MouseHoverLeave" },
 		GuiButton = { "Activated", "MouseButton1Down", "MouseButton1Up" },
-		GuiObject = { "MouseEnter", "MouseLeave" },
+		GuiObject = { "MouseEnter", "MouseLeave", "InputBegan" },
 		TextBox = { "FocusLost" },
 		Players = { "PlayerAdded", "PlayerRemoving" },
 		Player = { "CharacterAdded", "CharacterAppearanceLoaded" },
 		ProximityPrompt = { "Triggered" },
-		UserInputService = { "InputBegan" },
-		Instance = { "DescendantAdded" },
+		UserInputService = { "InputBegan", "InputChanged", "InputEnded" },
+		Instance = { "DescendantAdded", "Destroying" },
 		RunService = { "RenderStepped" },
 	}
 do
@@ -151,8 +151,10 @@ method("TweenService", "Create", function(_, instance, _, goal)
 		Play = function()
 			for name, value in goal do
 				instance[name] = value
+				harness.signal(instance, `Changed:{name}`):Fire()
 			end
 		end,
+		Cancel = function() end,
 	}
 end)
 local TweenInfoLibrary = {
@@ -160,6 +162,16 @@ local TweenInfoLibrary = {
 		return { Time = time }
 	end,
 }
+-- The screen of the player: `height` pixels below Roblox's own bar.
+function harness.setScreen(width, height, hasTouch)
+	local input = game:GetService("UserInputService")
+	input.TouchEnabled = hasTouch
+	input.KeyboardEnabled = not hasTouch
+	local camera = Workspace.CurrentCamera
+	camera.ViewportSize = roblox.Vector2.new(width, height + 58)
+	harness.signal(camera, "Changed:ViewportSize"):Fire()
+end
+harness.setScreen(1280, 720, false)
 method("Workspace", "GetServerTimeNow", clock)
 method("Players", "GetPlayers", function()
 	local list = { harness.player }
@@ -370,6 +382,7 @@ function harness.join(userId)
 	local camera = Instance.new("Camera")
 	camera.Parent = Workspace
 	Workspace.CurrentCamera = camera
+	harness.setScreen(1280, 720, false)
 	harness.signal(Players, "PlayerAdded"):Fire(player)
 	return player
 end

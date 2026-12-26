@@ -21,7 +21,7 @@ export type Profile = {
 	codex: { [string]: number }, -- best percentage for each condition treated correctly
 	owned: { [string]: boolean }, -- decorations
 	room: { [string]: string }, -- the decoration in each place, "" for none
-	settings: { [string]: number }, -- volumes from 0 to 1
+	settings: { [string]: number }, -- 0 to 1, see Shared.UI.Settings
 }
 
 type Choices = { room: { [string]: string }, settings: { [string]: number } }

@@ -337,10 +337,19 @@ local strings: { [string]: Types.Text } = {
 	takeAway = { ID = "Lepas", EN = "Remove" },
 
 	settings = { ID = "Pengaturan", EN = "Settings" },
-	volume_master = { ID = "Utama", EN = "Master" },
-	volume_effects = { ID = "Efek", EN = "Effects" },
-	volume_ambience = { ID = "Suasana dan musik", EN = "Ambience and music" },
+	setting_master = { ID = "Volume utama", EN = "Master volume" },
+	setting_effects = { ID = "Efek suara", EN = "Sound effects" },
+	setting_ambience = { ID = "Suasana dan musik", EN = "Ambience and music" },
+	setting_saver = { ID = "Grafis", EN = "Graphics" },
+	setting_path = { ID = "Jalur penunjuk arah", EN = "Path on the floor" },
+	setting_language = { ID = "Bahasa", EN = "Language" },
+	graphicsHigh = { ID = "Tinggi", EN = "High" },
+	graphicsSaver = { ID = "Hemat (HP)", EN = "Mobile Saver" },
+	on = { ID = "Nyala", EN = "On" },
 	off = { ID = "Mati", EN = "Off" },
+	rankUp = { ID = "Naik pangkat!", EN = "Rank up!" },
+	nowOpen = { ID = "Terbuka: %s", EN = "Now open: %s" },
+	streakLine = { ID = "%d pasien beruntun", EN = "%d patients in a row" },
 	endShift = { ID = "Selesai", EN = "Finish" },
 }
 

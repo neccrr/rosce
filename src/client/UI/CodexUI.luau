@@ -179,7 +179,7 @@ function CodexUI.render(
 	local filters = Make.new("Frame", {
 		Name = "Filters",
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(0, 54),
+		Position = UDim2.fromOffset(0, Theme.touch + 8),
 		Size = UDim2.new(1, 0, 0, Theme.touch),
 		Parent = window,
 	}, { Make.list({ FillDirection = Enum.FillDirection.Horizontal }) })
@@ -199,15 +199,16 @@ function CodexUI.render(
 		filter(department.id, Locale.pick(department.short), index)
 	end
 
+	local top = Theme.touch * 2 + 20
 	local pages = Make.scroll({
 		Name = "Pages",
-		Position = UDim2.fromOffset(0, 110),
-		Size = UDim2.new(0.56, -8, 1, -110),
+		Position = UDim2.fromOffset(0, top),
+		Size = UDim2.new(0.56, -8, 1, -top),
 		Parent = window,
 	}, {})
 	local grid = Make.stack({ Parent = pages }, {
 		Make.new("UIGridLayout", {
-			CellSize = UDim2.new(0.5, -5, 0, 66),
+			CellSize = UDim2.new(0.5, -5, 0, Theme.tap(66)),
 			CellPadding = UDim2.fromOffset(8, 8),
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
@@ -215,8 +216,8 @@ function CodexUI.render(
 	local detail = Make.new("Frame", {
 		Name = "Detail",
 		BackgroundColor3 = Theme.raised,
-		Position = UDim2.new(0.56, 8, 0, 110),
-		Size = UDim2.new(0.44, -8, 1, -110),
+		Position = UDim2.new(0.56, 8, 0, top),
+		Size = UDim2.new(0.44, -8, 1, -top),
 		Parent = window,
 	}, { Make.corner(), Make.padding(14, 12) })
 	local text = Make.scroll({ Name = "PageText", Size = UDim2.fromScale(1, 1), Parent = detail }, {})
@@ -236,6 +237,9 @@ function CodexUI.render(
 				conditionPage(text, condition, solved[condition.id], order)
 			end
 		end
+	end
+	if animate then
+		Theme.stagger(grid, 0.1)
 	end
 	if not shown then
 		Make.text(Locale.get("codexInfo"), { TextColor3 = Theme.muted, Parent = text })

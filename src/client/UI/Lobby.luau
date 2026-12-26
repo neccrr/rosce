@@ -30,10 +30,9 @@ export type Extras = { codex: { [string]: number }, teams: number }
 export type Choice = { page: "shift" | "academic", shift: string, department: string? }
 
 local SHIFT_ICONS: { [string]: string } = { Morning = "sun", Emergency = "siren", Endless = "infinity" }
-local TOP = 80 -- below the title
-local FOOTER = 26
 local CARD_ROWS = 3 -- two rows of departments and one of shifts
 local HEADINGS = 90 -- the two headings and the gaps between the rows
+local COMPACT_GAPS = 26 -- a phone has no room for the headings, only for the gaps
 
 local Lobby = {}
 
@@ -117,10 +116,11 @@ end
 -- `rows` rows of cards. Together the grids fill the page, so there is no empty space and no
 -- scrolling, also on a phone.
 local function cardGrid(parent: Instance, name: string, rows: number, order: number): any
+	local taken = if Theme.compact then COMPACT_GAPS else HEADINGS
 	return Make.new("Frame", {
 		Name = name,
 		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, rows / CARD_ROWS, -HEADINGS * rows / CARD_ROWS),
+		Size = UDim2.new(1, 0, rows / CARD_ROWS, -taken * rows / CARD_ROWS),
 		LayoutOrder = order,
 		Parent = parent,
 	}, {
@@ -139,23 +139,24 @@ local function shiftPage(
 	extras: Extras,
 	actions: Actions
 )
+	local buttons = Theme.tap(58)
+	local function heading(key: string, order: number): any
+		return not Theme.compact
+			and Make.text(Locale.get(key), {
+				Font = Theme.bold,
+				TextSize = Theme.heading,
+				LayoutOrder = order,
+			})
+	end
 	local list = Make.new("Frame", {
 		Name = "ShiftPage",
 		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 1, -74),
+		Size = UDim2.new(1, 0, 1, -buttons - (if Theme.compact then 0 else 16)),
 		Parent = page,
 	}, {
-		Make.list(),
-		Make.text(Locale.get("chooseDepartment"), {
-			Font = Theme.bold,
-			TextSize = Theme.heading,
-			LayoutOrder = 1,
-		}),
-		Make.text(Locale.get("chooseShift"), {
-			Font = Theme.bold,
-			TextSize = Theme.heading,
-			LayoutOrder = 3,
-		}),
+		Make.list({ Padding = UDim.new(0, if Theme.compact then 16 else Theme.gap) }),
+		heading("chooseDepartment", 1),
+		heading("chooseShift", 3),
 	})
 	local cards = cardGrid(list, "Departments", 2, 2)
 	choiceCard(
@@ -206,7 +207,7 @@ local function shiftPage(
 		Name = "StartShift",
 		AnchorPoint = Vector2.new(1, 1),
 		Position = UDim2.fromScale(1, 1),
-		Size = UDim2.new(0.34, 0, 0, 58),
+		Size = UDim2.new(0.34, 0, 0, buttons),
 		TextSize = 22,
 		Parent = page,
 	})
@@ -230,7 +231,7 @@ local function shiftPage(
 			Name = "open_" .. panel.id,
 			AnchorPoint = Vector2.new(0, 1),
 			Position = UDim2.fromScale((index - 1) * 0.22, 1),
-			Size = UDim2.new(0.22, -10, 0, 58),
+			Size = UDim2.new(0.22, -10, 0, buttons),
 			TextSize = Theme.small,
 			Parent = page,
 		})
@@ -249,7 +250,7 @@ local function academicPage(page: Instance, state: Types.LobbyState, actions: Ac
 	})
 	local grid = Make.stack({ LayoutOrder = 3, Parent = practice }, {
 		Make.new("UIGridLayout", {
-			CellSize = UDim2.new(0.5, -5, 0, 78),
+			CellSize = UDim2.new(0.5, -5, 0, Theme.tap(78)),
 			CellPadding = UDim2.fromOffset(10, 10),
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
@@ -295,23 +296,20 @@ function Lobby.render(
 	departments: { string }, -- the open ones
 	choice: Choice,
 	teams: number, -- shifts that can be joined
-	actions: Actions
+	actions: Actions,
+	animate: boolean
 )
-	local panel = Make.panel({
-		Name = "Lobby",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, Make.shift(parent, 940), 0.5, 0),
-		Size = UDim2.new(1, -40, 1, -24),
-		Parent = parent,
-	}, {
-		Make.new("UISizeConstraint", { MaxSize = Vector2.new(940, 660) }),
-		Make.padding(24, 20),
-	})
+	local panel = Make.window(parent, "Lobby", Vector2.new(940, 660), animate)
 
+	-- From the right: close, the language, the settings and the academic mode.
+	local side = Theme.touch
+	local gap = Theme.gap
+	local language, academic = 128, 212
+	local taken = side * 2 + language + academic + gap * 4
 	Make.text(Locale.get("appTitle"), {
 		Font = Theme.bold,
-		TextSize = Theme.title,
-		Size = UDim2.new(1, -470, 0, 40),
+		TextSize = if Theme.compact then 26 else Theme.title,
+		Size = UDim2.new(1, -taken, 0, if Theme.compact then 32 else 40),
 		AutomaticSize = Enum.AutomaticSize.None,
 		Parent = panel,
 	})
@@ -323,8 +321,9 @@ function Lobby.render(
 	end
 	Make.text(subtitle, {
 		TextColor3 = Theme.muted,
-		Position = UDim2.fromOffset(0, 42),
-		Size = UDim2.new(1, -470, 0, 22),
+		TextSize = if Theme.compact then Theme.small else Theme.body,
+		Position = UDim2.fromOffset(0, if Theme.compact then 32 else 42),
+		Size = UDim2.new(1, -taken, 0, 22),
 		AutomaticSize = Enum.AutomaticSize.None,
 		Parent = panel,
 	})
@@ -340,8 +339,8 @@ function Lobby.render(
 		{
 			Name = "SwitchPage",
 			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, -240, 0, 0),
-			Size = UDim2.fromOffset(220, 44),
+			Position = UDim2.new(1, -side * 2 - language - gap * 3, 0, 0),
+			Size = UDim2.fromOffset(academic, side),
 			TextSize = Theme.small,
 			TextColor3 = Theme.muted,
 			Parent = panel,
@@ -350,8 +349,8 @@ function Lobby.render(
 	Make.button(Locale.get("switchLanguage"), nil, actions.toggleLanguage, {
 		Name = "Language",
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -52, 0, 0),
-		Size = UDim2.fromOffset(128, 44),
+		Position = UDim2.new(1, -side - gap, 0, 0),
+		Size = UDim2.fromOffset(language, side),
 		TextSize = Theme.small,
 		Parent = panel,
 	})
@@ -360,8 +359,8 @@ function Lobby.render(
 	end, {
 		Name = "open_settings",
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -188, 0, 0),
-		Size = UDim2.fromOffset(Theme.touch, Theme.touch),
+		Position = UDim2.new(1, -side - language - gap * 2, 0, 0),
+		Size = UDim2.fromOffset(side, side),
 		Parent = panel,
 	})
 	Icons.new("settings", 22, Theme.ink, {
@@ -376,6 +375,8 @@ function Lobby.render(
 		return
 	end
 
+	local top = if Theme.compact then side + 8 else 80
+	local footer = if Theme.compact then 22 else 26
 	Make.text(Locale.get("disclaimer"), {
 		Name = "Disclaimer",
 		TextSize = 14,
@@ -384,15 +385,15 @@ function Lobby.render(
 		TextYAlignment = Enum.TextYAlignment.Bottom,
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.new(1, 0, 0, FOOTER),
+		Size = UDim2.new(1, 0, 0, footer),
 		Parent = panel,
 	})
 
 	local page = Make.new("Frame", {
 		Name = "Page",
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(0, TOP),
-		Size = UDim2.new(1, 0, 1, -TOP - FOOTER - (if isAcademic then 8 else 0)),
+		Position = UDim2.fromOffset(0, top),
+		Size = UDim2.new(1, 0, 1, -top - footer - (if isAcademic then 8 else 0)),
 		Parent = panel,
 	})
 	if isAcademic then
@@ -405,6 +406,14 @@ function Lobby.render(
 			{ codex = if profile then profile.codex else {}, teams = teams },
 			actions
 		)
+	end
+	if animate then
+		for _, name in { "Departments", "Shifts" } do
+			local cards = page:FindFirstChild(name, true)
+			if cards then
+				Theme.stagger(cards, 0.1)
+			end
+		end
 	end
 end
 

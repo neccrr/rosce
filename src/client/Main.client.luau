@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Client = script.Parent
 
 local AudioController = require(Client.Controllers.AudioController)
+local GraphicsController = require(Client.Controllers.GraphicsController)
 local Hud = require(Client.UI.Hud)
 local Lobby = require(Client.UI.Lobby)
 local Locale = require(Client.Controllers.Locale)
@@ -46,9 +47,10 @@ local card: Types.ScoreCard? = nil
 local cardHasNext = false
 local report: Types.ExamReport? = nil
 local timerLabel: any = nil
+local drawn: Screen? = nil -- so that only a new window slides in
 
 local root = Make.layer("OsceGui", {
-	IgnoreGuiInset = true,
+	ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 	Parent = Players.LocalPlayer:WaitForChild("PlayerGui"),
 })
 
@@ -168,7 +170,10 @@ local function pickTool(current: Hud.View, tool: Types.Tool, messageKey: string?
 end
 
 local function toggleLanguage()
-	Locale.toggle()
+	PanelController.choose("language", if Locale.language() == "ID" then 1 else 0)
+end
+
+local function onLanguage()
 	if view then
 		showPoints(view)
 	end
@@ -276,13 +281,22 @@ local function renderWalking()
 		Name = if goal then "Leave" else "OpenMenu",
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, 10),
-		Size = UDim2.fromOffset(160, 44),
+		Size = UDim2.fromOffset(160, Theme.touch),
 		Parent = root,
 	})
 end
 
 function render()
-	Make.clear(root)
+	local isWindow = screen == "menu" or screen == "card" or screen == "report"
+	local animate = screen ~= drawn
+	drawn = screen
+	Make.clear(root, not isWindow)
+	GraphicsController.focus("main", isWindow)
+	-- Windows stay clear of Roblox's own buttons and of the notch. The two free screens
+	-- only have things in the middle at the top, so they use the whole height.
+	root.Parent.ScreenInsets = if isWindow
+		then Enum.ScreenInsets.CoreUISafeInsets
+		else Enum.ScreenInsets.DeviceSafeInsets
 	timerLabel = nil
 
 	if screen == "station" and view then
@@ -314,7 +328,7 @@ function render()
 				end,
 			})
 		end
-		Results.renderCard(root, shown, buttons)
+		Results.renderCard(root, shown, buttons, animate)
 	elseif screen == "report" and report then
 		Results.renderReport(root, report, {
 			{
@@ -323,7 +337,7 @@ function render()
 				name = "Lobby",
 				onActivated = leaveSession,
 			},
-		})
+		}, animate)
 	else
 		Lobby.render(
 			root,
@@ -352,7 +366,8 @@ function render()
 					screen = "walk"
 					render()
 				end,
-			}
+			},
+			animate
 		)
 	end
 	updatePrompts()
@@ -608,12 +623,17 @@ Remotes.get("SessionEnded").OnClientEvent:Connect(function()
 	render()
 end)
 Players.LocalPlayer.CharacterAdded:Connect(SelfController.clear)
+Make.whenResized(function()
+	render()
+	PanelController.refresh()
+end)
 
 RoomController.connect(onUse, onPlace)
 AudioController.start()
 WayfinderController.start()
 WorldLifeController.start()
-PanelController.start(toggleLanguage, function()
+GraphicsController.start()
+PanelController.start(onLanguage, function()
 	if screen == "menu" then
 		render()
 	end

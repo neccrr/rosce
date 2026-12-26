@@ -293,7 +293,9 @@ return function(test, equal)
 			end
 			equal(card.percent, 100)
 			equal(card.newBest, nil)
-			equal(harness.stored[`player_{USER}`].best[station] == nil or station == "Anthropometry", true)
+			local saved = harness.stored[`player_{USER}`]
+			local best = if saved then saved.best else nil
+			equal(best == nil or best[station] == nil or station == "Anthropometry", true)
 			press("Lobby")
 		end)
 	end

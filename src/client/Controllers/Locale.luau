@@ -10,8 +10,12 @@ local Locale = {}
 
 local language: string = Config.defaultLanguage
 
-function Locale.toggle()
-	language = if language == "ID" then "EN" else "ID"
+function Locale.set(new: string)
+	language = new
+end
+
+function Locale.language(): string
+	return language
 end
 
 function Locale.get(key: string, ...: any): string

@@ -15,7 +15,7 @@ local ShiftMachine = require(Shared.Clinic.ShiftMachine)
 local Theme = require(Client.UI.UITheme)
 
 export type Profile = { xp: number, coins: number }
-export type Actions = { chart: () -> (), settings: () -> (), leave: () -> () }
+export type Actions = { chart: () -> (), codex: () -> (), settings: () -> (), leave: () -> () }
 
 local HUDController = {}
 HUDController.__index = HUDController
@@ -34,9 +34,11 @@ export type HUD = typeof(setmetatable(
 		clock: any,
 		team: any,
 		toast: any,
-		leave: any,
-		chart: any,
+		toastHome: UDim2,
+		dock: any,
 		shown: Profile?,
+		streakShown: number,
+		isFolded: boolean, -- the next step shows only its number
 		toastCount: number,
 	},
 	HUDController
@@ -44,7 +46,7 @@ export type HUD = typeof(setmetatable(
 
 local TOAST_SECONDS = 5
 local LOW_TIME = 60
-local COUNT_STEPS = 16
+local HOT_STREAK = 3 -- from here the streak is on fire
 
 local function label(text: string, props: { [string]: any }): any
 	local settings: { [string]: any } = {
@@ -125,18 +127,38 @@ function HUDController.new(root: any, actions: Actions): HUD
 
 	local stage = Make.pill("", Theme.accentSoft, Theme.accent, { Name = "Stage", LayoutOrder = 1 })
 	local goal = label("", { Name = "Goal", LayoutOrder = 2, TextSize = Theme.body })
-	local banner = chip("Objective", 1, { stage, goal })
-	banner.AnchorPoint = Vector2.new(0.5, 0)
-	banner.Position = UDim2.new(0.5, 0, 0, 50)
-	banner.Parent = root
+	-- Tapping it folds the text away, for a clear view.
+	local banner = Make.button("", nil, function() end, {
+		Name = "Objective",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 50),
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, Theme.touch),
+		Parent = root,
+	})
+	banner:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, Theme.pill)
+	Make.padding(16, 0).Parent = banner
+	Make.list({
+		FillDirection = Enum.FillDirection.Horizontal,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		Padding = UDim.new(0, 10),
+	}).Parent =
+		banner
+	stage.Parent = banner
+	goal.Parent = banner
+	local arrows = {
+		opened = Icons.new("opened", 16, Theme.muted, { LayoutOrder = 3, Parent = banner }),
+		closed = Icons.new("closed", 16, Theme.muted, { LayoutOrder = 3, Visible = false, Parent = banner }),
+	}
 
+	local toastHome = UDim2.new(0.5, 0, 0, 60 + Theme.touch)
 	local toast = label("", {
 		Name = "Toast",
 		Visible = false,
 		BackgroundTransparency = 0,
 		BackgroundColor3 = Theme.warnSoft,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 96),
+		Position = toastHome,
 		Size = UDim2.fromOffset(0, 38),
 		ZIndex = 50, -- over an open window
 		Parent = root,
@@ -144,20 +166,22 @@ function HUDController.new(root: any, actions: Actions): HUD
 	Theme.corner(toast, Theme.pill)
 	Make.padding(18, 0).Parent = toast
 
-	-- In the middle of the left edge: clear of the chat, the thumbstick and the jump button.
+	-- At the left edge: under the chat, and above the thumbstick on a touch screen.
+	local side = math.max(52, Theme.touch)
+	local isTouch = Theme.touch > 44
 	local dock = Make.new("Frame", {
 		Name = "Dock",
 		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 10, 0.36, 0),
-		Size = UDim2.fromOffset(52, 176),
+		AnchorPoint = Vector2.new(0, if isTouch then 0 else 0.5),
+		Position = if isTouch then UDim2.fromOffset(10, 4) else UDim2.new(0, 10, 0.62, 0),
+		Size = UDim2.fromOffset(side, side * 4 + Theme.gap * 3),
 		Parent = root,
 	}, { Make.list() })
-	local function dockButton(name: string, icon: string, order: number, onActivated: () -> ()): any
+	local function dockButton(name: string, icon: string, order: number, onActivated: () -> ())
 		local button = Make.button("", nil, onActivated, {
 			Name = name,
 			LayoutOrder = order,
-			Size = UDim2.fromOffset(52, 52),
+			Size = UDim2.fromOffset(side, side),
 			Parent = dock,
 		})
 		Icons.new(icon, 26, Theme.accent, {
@@ -165,22 +189,13 @@ function HUDController.new(root: any, actions: Actions): HUD
 			Position = UDim2.fromScale(0.5, 0.5),
 			Parent = button,
 		})
-		return button
 	end
-	local chart = dockButton("Chart", "chart", 1, actions.chart)
-	Make.new("Frame", {
-		Name = "Dot",
-		Visible = false,
-		BackgroundColor3 = Theme.bad,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(1, -6, 0, 6),
-		Size = UDim2.fromOffset(14, 14),
-		Parent = chart,
-	}, { Make.corner(Theme.pill) })
-	dockButton("OpenSettings", "settings", 2, actions.settings)
-	local leave = dockButton("LeaveShift", "leave", 3, actions.leave)
+	dockButton("Chart", "chart", 1, actions.chart)
+	dockButton("Codex", "book", 2, actions.codex)
+	dockButton("OpenSettings", "settings", 3, actions.settings)
+	dockButton("LeaveShift", "leave", 4, actions.leave)
 
-	return setmetatable({
+	local self: HUD = setmetatable({
 		root = root,
 		rank = rank,
 		fill = fill,
@@ -193,11 +208,21 @@ function HUDController.new(root: any, actions: Actions): HUD
 		clock = clock,
 		team = team,
 		toast = toast,
-		leave = leave,
-		chart = chart,
+		toastHome = toastHome,
+		dock = dock,
 		shown = nil :: Profile?,
+		streakShown = 0,
+		isFolded = false,
 		toastCount = 0,
 	}, HUDController)
+	banner.Activated:Connect(function()
+		self.isFolded = not self.isFolded
+		goal.Visible = not self.isFolded
+		arrows.opened.Visible = not self.isFolded
+		arrows.closed.Visible = self.isFolded
+		Theme.pop(banner, 0.92)
+	end)
+	return self
 end
 
 local function floating(self: HUD, text: string, color: Color3, x: number)
@@ -227,17 +252,9 @@ function HUDController.setProfile(self: HUD, profile: Profile)
 	end
 	floating(self, `+{profile.xp - before.xp} XP`, Theme.skyText, -260)
 	floating(self, Locale.get("plusCoins", profile.coins - before.coins), Theme.warnText, 260)
-	local from = before.coins
-	task.spawn(function()
-		for step = 1, COUNT_STEPS do
-			-- A newer change takes over.
-			local shown = self.shown
-			if not shown or shown.coins ~= profile.coins then
-				return
-			end
-			self.coins.Label.Text = `{math.floor(from + (profile.coins - from) * step / COUNT_STEPS + 0.5)}`
-			task.wait(0.03)
-		end
+	Theme.pop(self.coins)
+	Theme.count(self.coins, before.coins, profile.coins, function(coins)
+		self.coins.Label.Text = `{coins}`
 	end)
 end
 
@@ -248,6 +265,16 @@ function HUDController.setSnapshot(self: HUD, snapshot: ShiftMachine.Snapshot, g
 	self.lives.Visible = snapshot.lives ~= nil
 	self.lives.Label.Text = `{snapshot.lives or 0}`
 	self.streak.Label.Text = `{snapshot.streak}`
+	if snapshot.streak ~= self.streakShown then
+		local isHot = snapshot.streak >= HOT_STREAK
+		local color = if isHot then Theme.bad elseif snapshot.streak > 0 then Theme.warnText else Theme.muted
+		self.streak.Label.TextColor3 = color
+		Icons.paint(self.streak.Icon, color)
+		if snapshot.streak > self.streakShown then
+			Theme.pop(self.streak, if isHot then 1.6 else 1.3)
+		end
+		self.streakShown = snapshot.streak
+	end
 	self.team.Visible = #snapshot.team > 1
 	self.team.Label.Text = `{Locale.get("role_" .. snapshot.role)} · {#snapshot.team}`
 	local stages = snapshot.stages
@@ -255,7 +282,10 @@ function HUDController.setSnapshot(self: HUD, snapshot: ShiftMachine.Snapshot, g
 	if stages then
 		self.stage.Text =
 			`{snapshot.stagePosition}/{#stages} {Locale.get("stage_" .. (snapshot.stage or ""))}`
-		self.goal.Text = goalText
+		if self.goal.Text ~= goalText then
+			self.goal.Text = goalText
+			Theme.pop(self.goal.Parent, 1.06)
+		end
 	end
 end
 
@@ -269,12 +299,40 @@ function HUDController.setClock(self: HUD, secondsLeft: number?)
 	end
 end
 
-function HUDController.setUnread(self: HUD, unread: boolean)
-	self.chart.Dot.Visible = unread
+-- Puts a red dot with a pulse on a button of the dock, or takes it away.
+function HUDController.setUnread(self: HUD, name: string, unread: boolean)
+	local button = self.dock[name]
+	local dot = button:FindFirstChild("Dot")
+	if dot and not unread then
+		dot:Destroy()
+	elseif unread and not dot then
+		local new = Make.new("Frame", {
+			Name = "Dot",
+			BackgroundColor3 = Theme.bad,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(1, -6, 0, 6),
+			Size = UDim2.fromOffset(14, 14),
+			Parent = button,
+		}, { Make.corner(Theme.pill) })
+		local pulse = Make.new("Frame", {
+			Name = "Pulse",
+			BackgroundColor3 = Theme.bad,
+			BackgroundTransparency = 0.4,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(1, 1),
+			Parent = new,
+		}, { Make.corner(Theme.pill) })
+		Theme.loop(pulse, Theme.motion.pulse, {
+			Size = UDim2.fromScale(2.4, 2.4),
+			BackgroundTransparency = 1,
+		})
+		Theme.pop(new, 0.2)
+	end
 end
 
 function HUDController.setConfirming(self: HUD, confirming: boolean)
-	self.leave.BackgroundColor3 = if confirming then Theme.badSoft else Theme.surface
+	self.dock.LeaveShift.BackgroundColor3 = if confirming then Theme.badSoft else Theme.surface
 end
 
 function HUDController.notify(self: HUD, text: string)
@@ -282,6 +340,8 @@ function HUDController.notify(self: HUD, text: string)
 	local count = self.toastCount
 	self.toast.Text = text
 	self.toast.Visible = true
+	self.toast.Position = self.toastHome - UDim2.fromOffset(0, 24)
+	Theme.play(self.toast, Theme.motion.spring, { Position = self.toastHome })
 	task.delay(TOAST_SECONDS, function()
 		if self.toastCount == count then
 			self.toast.Visible = false

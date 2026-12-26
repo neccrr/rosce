@@ -11,14 +11,18 @@ local AudioController = require(script.Parent.AudioController)
 local Choices = require(Shared.Content.Clinic.Choices)
 local CodexUI = require(Client.UI.CodexUI)
 local DecorUI = require(Client.UI.DecorUI)
+local GraphicsController = require(script.Parent.GraphicsController)
 local Locale = require(script.Parent.Locale)
 local Make = require(Client.UI.Make)
 local PartyUI = require(Client.UI.PartyUI)
+local RankBanner = require(Client.UI.RankBanner)
 local Remotes = require(Shared.Remotes)
 local RoomController = require(script.Parent.RoomController)
 local SettingsUI = require(Client.UI.SettingsUI)
+local Settings = require(Shared.UI.Settings)
 local Theme = require(Client.UI.UITheme)
 local Types = require(Shared.Types)
+local WayfinderController = require(script.Parent.WayfinderController)
 
 export type Profile = {
 	xp: number,
@@ -44,7 +48,7 @@ local requests: { PartyUI.Request } = {}
 local codexState: CodexUI.State = {}
 local slot = "wall"
 local noticeCount = 0
-local toggleLanguage: () -> ()
+local onLanguage: () -> ()
 local onTeams: () -> ()
 
 local render: (boolean?) -> ()
@@ -66,6 +70,37 @@ local function findRoom(owner: number?): any
 	return nil
 end
 
+-- What a setting does. Its numbers are explained in Shared.UI.Settings.
+local function apply(name: string, value: number)
+	if name == "saver" then
+		GraphicsController.setSaver(value == 1)
+	elseif name == "path" then
+		WayfinderController.setPath(value == 1)
+	elseif name == "language" then
+		Locale.set(if value == 1 then "EN" else "ID")
+		onLanguage()
+	else
+		AudioController.setVolume(name, value)
+	end
+end
+
+local function settingOf(name: string): number
+	if name == "saver" then
+		return if GraphicsController.isSaver() then 1 else 0
+	elseif name == "path" then
+		return if WayfinderController.hasPath() then 1 else 0
+	elseif name == "language" then
+		return if Locale.language() == "EN" then 1 else 0
+	end
+	return AudioController.volume(name)
+end
+
+-- Uses a setting and saves it.
+function PanelController.choose(name: string, value: number)
+	apply(name, value)
+	send("SaveSetting", name, value)
+end
+
 local function close()
 	PanelController.open(nil)
 end
@@ -83,7 +118,8 @@ local function renderRequest()
 end
 
 function render(animate: boolean?)
-	Make.clear(content)
+	Make.clear(content, shown == nil)
+	GraphicsController.focus("panel", shown ~= nil)
 	local progress = profile
 	if not shown or not progress then
 		return
@@ -128,13 +164,9 @@ function render(animate: boolean?)
 	else
 		SettingsUI.render(content, {
 			close = close,
-			setVolume = function(group, volume)
-				AudioController.setVolume(group, volume)
-				progress.settings[group] = volume
-				send("SaveSetting", group, volume)
-				render()
-			end,
-			toggleLanguage = toggleLanguage,
+			value = settingOf,
+			try = apply,
+			choose = PanelController.choose,
 		}, animate == true)
 	end
 end
@@ -155,15 +187,26 @@ function PanelController.refresh()
 	renderRequest()
 end
 
--- `useVolumes` is for the moment the saved progress arrives.
-function PanelController.setProfile(new: Profile, useVolumes: boolean)
-	if useVolumes then
-		for group, volume in new.settings do
-			AudioController.setVolume(group, volume)
+-- `useSettings` is for the moment the saved progress arrives.
+function PanelController.setProfile(new: Profile, useSettings: boolean)
+	profile = new
+	if useSettings then
+		for _, name in Settings do
+			local value = new.settings[name]
+			if value and value ~= settingOf(name) then
+				apply(name, value)
+			end
 		end
 	end
-	profile = new
-	render()
+	-- The settings show nothing of the progress, and a slider may be moving right now.
+	if shown ~= "settings" or useSettings then
+		render()
+	end
+end
+
+-- A new rank: a banner over everything, with the departments that it opens.
+function PanelController.promote(title: string, opened: { string })
+	RankBanner.show(content.Parent, title, opened)
 end
 
 function PanelController.teamCount(): number
@@ -182,9 +225,9 @@ function PanelController.notify(text: string)
 	end)
 end
 
--- `onChange` hears when the list of teams changes.
+-- `language` hears when the language changes, and `onChange` when the list of teams changes.
 function PanelController.start(language: () -> (), onChange: () -> ())
-	toggleLanguage, onTeams = language, onChange
+	onLanguage, onTeams = language, onChange
 	local root = Make.layer("Panels", {
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		DisplayOrder = 5, -- over the menu and the shift

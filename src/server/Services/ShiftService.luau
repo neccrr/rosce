@@ -19,7 +19,7 @@ local RateLimit = require(Services.RateLimit)
 local Remotes = require(Shared.Remotes)
 local RoomService = require(Services.RoomService)
 local ShiftMachine = require(Shared.Clinic.ShiftMachine)
-local Sounds = require(Shared.UI.Sounds)
+local Settings = require(Shared.UI.Settings)
 local Types = require(Shared.Types)
 local WorldService = require(Services.WorldService)
 
@@ -341,10 +341,8 @@ function ShiftService.start(isBusy: (Player) -> boolean)
 		end
 	end)
 	listen("SaveSetting", function(player, name, value)
-		for _, group in Sounds.groups do
-			if group.id == name and type(value) == "number" and value >= 0 and value <= 1 then
-				ProfileService.choose(player.UserId, "settings", name, value)
-			end
+		if table.find(Settings, name) and type(value) == "number" and value >= 0 and value <= 1 then
+			ProfileService.choose(player.UserId, "settings", name, value)
 		end
 	end)
 

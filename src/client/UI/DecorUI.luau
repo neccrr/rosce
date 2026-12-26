@@ -25,7 +25,7 @@ local function picture(slot: Decor.Slot, item: Decor.Item): any
 	local view = Make.new("ViewportFrame", {
 		Name = "Picture",
 		BackgroundColor3 = Theme.raised,
-		Size = UDim2.new(1, 0, 1, -82),
+		Size = UDim2.new(1, 0, 1, -Theme.touch - 38),
 		Ambient = Color3.fromRGB(190, 196, 204),
 		LightColor = Color3.new(1, 1, 1),
 		LightDirection = Vector3.new(-1, -1, 1.4),
@@ -66,7 +66,7 @@ local function itemCard(
 		AutomaticSize = Enum.AutomaticSize.None,
 		TextYAlignment = Enum.TextYAlignment.Center,
 		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.new(0, 4, 1, -48),
+		Position = UDim2.new(0, 4, 1, -Theme.touch - 4),
 		Size = UDim2.new(1, -8, 0, 28),
 		Parent = card,
 	})
@@ -138,11 +138,13 @@ function DecorUI.render(
 		return
 	end
 
-	local tabs = Make.new("Frame", {
+	local tabs = Theme.tap(50)
+	local top = Theme.touch + tabs + 22
+	local bar = Make.new("Frame", {
 		Name = "Slots",
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(0, 56),
-		Size = UDim2.new(1, 0, 0, 50),
+		Position = UDim2.fromOffset(0, Theme.touch + 10),
+		Size = UDim2.new(1, 0, 0, tabs),
 		Parent = window,
 	}, { Make.list({ FillDirection = Enum.FillDirection.Horizontal }) })
 	for index, slot in Decor.slots do
@@ -153,15 +155,15 @@ function DecorUI.render(
 			Name = "slot_" .. slot.id,
 			LayoutOrder = index,
 			Size = UDim2.new(1 / #Decor.slots, -7, 1, 0),
-			Parent = tabs,
+			Parent = bar,
 		})
 	end
 	local slot = Decor.slot(chosen) :: Decor.Slot
 	local grid = Make.new("Frame", {
 		Name = "Items",
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(2, 120),
-		Size = UDim2.new(1, -4, 1, -122),
+		Position = UDim2.fromOffset(2, top),
+		Size = UDim2.new(1, -4, 1, -top - 2),
 		Parent = window,
 	}, {
 		Make.new("UIGridLayout", {
@@ -172,6 +174,9 @@ function DecorUI.render(
 	})
 	for index, item in slot.items do
 		itemCard(slot, item, profile, index, actions).Parent = grid
+	end
+	if animate then
+		Theme.stagger(grid, 0.1)
 	end
 end
 

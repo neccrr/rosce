@@ -66,10 +66,49 @@ local TOPICS = {
 }
 
 local MARGIN = 10
-local ROBLOX_BAR = 58 -- Roblox's own buttons sit in the top corners
-local BAR_WIDTH = 600
-local LEFT_WIDTH = 270
-local RIGHT_WIDTH = 330
+local ROBLOX_BAR = 58 -- pixels; Roblox's own buttons sit in the top corners
+
+-- The columns for a computer and for a phone, where they have to fit side by side. The
+-- panels end above the thumbstick and the jump button.
+type Columns = {
+	bar: number,
+	left: number,
+	right: number,
+	toast: number,
+	checklist: number, -- share of the height
+	panelTop: UDim,
+	panel: number, -- share of the height
+	tools: number, -- in one row
+}
+local WIDE: Columns = {
+	bar = 600,
+	left = 270,
+	right = 330,
+	toast = 470,
+	checklist = 0.52,
+	panelTop = UDim.new(0.25, 0),
+	panel = 0.55,
+	tools = 6,
+}
+local NARROW: Columns = {
+	bar = 450,
+	left = 250,
+	right = 255,
+	toast = 440,
+	checklist = 0.4,
+	panelTop = UDim.new(0, ROBLOX_BAR + 18),
+	panel = 0.54,
+	tools = 4,
+}
+local TOOL_WIDTH = 116
+
+local function columns(): Columns
+	return if Theme.compact then NARROW else WIDE
+end
+
+local function barTop(): number
+	return if Theme.compact then ROBLOX_BAR + 18 else ROBLOX_BAR
+end
 
 local Hud = {}
 
@@ -127,7 +166,7 @@ local function topBar(parent: Instance, view: View): any
 		Name = "TopBar",
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, MARGIN),
-		Size = UDim2.fromOffset(BAR_WIDTH, 44),
+		Size = UDim2.fromOffset(columns().bar, 44),
 		Parent = parent,
 	}, { Make.padding(14, 4) })
 	local position = if start.total > 1 then `{start.position}/{start.total} · ` else ""
@@ -233,8 +272,8 @@ local function checklistPanel(parent: Instance, view: View, actions: Actions)
 		actions.toggleChecklist,
 		{
 			Name = "ChecklistToggle",
-			Position = UDim2.fromOffset(MARGIN, ROBLOX_BAR),
-			Size = UDim2.fromOffset(LEFT_WIDTH, 38),
+			Position = UDim2.fromOffset(MARGIN, barTop()),
+			Size = UDim2.fromOffset(columns().left, Theme.tap(38)),
 			TextSize = Theme.small,
 			Font = Theme.bold,
 			Parent = parent,
@@ -246,8 +285,8 @@ local function checklistPanel(parent: Instance, view: View, actions: Actions)
 	local panel = Make.panel({
 		Name = "ChecklistPanel",
 		BackgroundTransparency = 0.08,
-		Position = UDim2.fromOffset(MARGIN, ROBLOX_BAR + 44),
-		Size = UDim2.new(0, LEFT_WIDTH, 0.52, 0),
+		Position = UDim2.fromOffset(MARGIN, barTop() + Theme.tap(38) + 6),
+		Size = UDim2.new(0, columns().left, columns().checklist, 0),
 		Parent = parent,
 	}, { Make.padding(8) })
 	local scroll = Make.scroll({ Name = "ChecklistScroll", Size = UDim2.fromScale(1, 1) })
@@ -283,7 +322,7 @@ local function menuRow(parent: Instance, view: View, actions: Actions)
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, MARGIN + 50),
-		Size = UDim2.fromOffset(BAR_WIDTH, 38),
+		Size = UDim2.fromOffset(columns().bar, Theme.tap(38)),
 		Parent = parent,
 	}, {
 		Make.list({ FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6) }),
@@ -327,7 +366,7 @@ local function talkPanel(scroll: Instance, view: View, actions: Actions)
 	end
 	local grid = Make.stack({ Name = "Topics", LayoutOrder = 1, Parent = scroll }, {
 		Make.new("UIGridLayout", {
-			CellSize = UDim2.new(1 / 3, -4, 0, 32),
+			CellSize = UDim2.new(if Theme.compact then 1 / 2 else 1 / 3, -4, 0, Theme.tap(34)),
 			CellPadding = UDim2.fromOffset(6, 6),
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
@@ -445,7 +484,7 @@ local function numberInput(input: Types.AnswerInput, view: View, actions: Action
 	end)
 	return Make.new("Frame", {
 		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0, 38),
+		Size = UDim2.new(1, 0, 0, Theme.tap(38)),
 		LayoutOrder = 2,
 	}, {
 		box,
@@ -505,7 +544,7 @@ local function answersPanel(scroll: Instance, view: View, actions: Actions)
 				actions.answer(input.field, option.id)
 			end, {
 				Name = option.id,
-				Size = UDim2.new(1, 0, 0, 34),
+				Size = UDim2.new(1, 0, 0, Theme.tap(36)),
 				AutomaticSize = Enum.AutomaticSize.Y,
 				TextSize = Theme.small,
 				LayoutOrder = optionIndex + 1,
@@ -534,8 +573,8 @@ local function sidePanel(parent: Instance, view: View, actions: Actions)
 		BackgroundTransparency = 0.04,
 		AnchorPoint = Vector2.new(1, 0),
 		-- Below the player list, and above the jump button on phones.
-		Position = UDim2.new(1, -MARGIN, 0.25, 0),
-		Size = UDim2.new(0, RIGHT_WIDTH, 0.55, 0),
+		Position = UDim2.new(UDim.new(1, -MARGIN), columns().panelTop),
+		Size = UDim2.new(0, columns().right, columns().panel, 0),
 		Parent = parent,
 	}, { Make.padding(10) })
 	local scroll = Make.scroll({ Name = "PanelScroll", Size = UDim2.fromScale(1, 1) })
@@ -569,12 +608,13 @@ local function hotbar(parent: Instance, view: View, actions: Actions)
 	for _, tool in view.start.tools do
 		missing = missing or not (tool.hands or view.held[tool.id])
 	end
+	local perRow = columns().tools
 	local bar = Make.new("Frame", {
 		Name = "Hotbar",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, 0, 1, -MARGIN),
-		Size = UDim2.fromOffset(740, 0),
+		Size = UDim2.fromOffset(perRow * (TOOL_WIDTH + 8), 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		Parent = parent,
 	}, {
@@ -604,10 +644,10 @@ local function hotbar(parent: Instance, view: View, actions: Actions)
 	local row: any = nil
 	local count = 0
 	local function add(text: string, name: string, style: string?, act: () -> ())
-		if count % 6 == 0 then
+		if count % perRow == 0 then
 			row = Make.new("Frame", {
 				BackgroundTransparency = 1,
-				Size = UDim2.new(1, 0, 0, 46),
+				Size = UDim2.new(1, 0, 0, Theme.tap(46)),
 				LayoutOrder = count + 1,
 				Parent = bar,
 			}, {
@@ -621,7 +661,7 @@ local function hotbar(parent: Instance, view: View, actions: Actions)
 		count += 1
 		Make.button(text, style, act, {
 			Name = name,
-			Size = UDim2.fromOffset(116, 46),
+			Size = UDim2.fromOffset(TOOL_WIDTH, Theme.tap(46)),
 			TextSize = 14,
 			LayoutOrder = count,
 			Parent = row,
@@ -654,7 +694,7 @@ function Hud.toast(parent: Instance, text: string, tone: string, top: number)
 		Name = "Toast",
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, top),
-		Size = UDim2.fromOffset(470, 0),
+		Size = UDim2.fromOffset(columns().toast, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 0.04,
 		Parent = parent,
@@ -677,7 +717,7 @@ function Hud.render(parent: Instance, view: View, actions: Actions): any
 	sidePanel(parent, view, actions)
 	hotbar(parent, view, actions)
 	if view.toast then
-		Hud.toast(parent, view.toast.text(), view.toast.tone, MARGIN + 94)
+		Hud.toast(parent, view.toast.text(), view.toast.tone, MARGIN + 56 + Theme.tap(38))
 	end
 	return timer
 end

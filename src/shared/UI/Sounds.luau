@@ -55,6 +55,13 @@ local sounds: { [string]: Sound } = {
 			{ id = PING, volume = 0.12, speed = 3, after = 0.14 },
 		},
 	},
+	stamp = {
+		bus = "UI",
+		notes = {
+			{ id = "collide", volume = 0.4, speed = 0.9 },
+			{ id = "snap", volume = 0.2, speed = 0.7, after = 0.03 },
+		},
+	},
 	fanfare = {
 		bus = "UI",
 		notes = {
@@ -134,12 +141,12 @@ local sounds: { [string]: Sound } = {
 
 return {
 	sounds = sounds,
-	-- The volume switches in the settings, with the volume for new players.
+	-- The volume sliders in the settings, with the volume for new players.
 	groups = {
 		{ id = "master", volume = 0.75 },
 		{ id = "effects", volume = 0.75 },
 		{ id = "ambience", volume = 0.5 },
 	},
-	-- Which switch each sound group listens to. All of them are inside "Master".
+	-- Which slider each sound group listens to. All of them are inside "Master".
 	buses = { UI = "effects", SFX = "effects", Ambience = "ambience" } :: { [string]: string },
 }

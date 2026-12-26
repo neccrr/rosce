@@ -35,6 +35,7 @@ local attachments: { Attachment } = {}
 local beams: { Beam } = {}
 local chevrons: { Chevron } = {}
 
+local isWanted = true -- the path on the floor; the marker always shows
 local target: Vector3? = nil
 local title = ""
 local path: { Vector3 } = {}
@@ -140,7 +141,7 @@ local function lay(root: Part, goal: Vector3, from: Vector3)
 		end
 	end
 	for index, beam in beams do
-		beam.Enabled = path[index + 1] ~= nil and shownShare > 0
+		beam.Enabled = isWanted and path[index + 1] ~= nil and shownShare > 0
 	end
 end
 
@@ -156,7 +157,7 @@ local function setShare(share: number)
 	local clear = NumberSequence.new(1 - share * 0.4)
 	for index, beam in beams do
 		beam.Transparency = clear
-		beam.Enabled = share > 0 and path[index + 1] ~= nil
+		beam.Enabled = isWanted and share > 0 and path[index + 1] ~= nil
 	end
 end
 
@@ -166,7 +167,7 @@ local function moveChevrons()
 	for index, chevron in chevrons do
 		local distance = START + shift + (index - 1) * SPACING
 		local clear = 1
-		if shownShare > 0 and distance < length then
+		if isWanted and shownShare > 0 and distance < length then
 			-- They come in at the feet and go out at the far end.
 			local reach =
 				math.min(distance - START, (CHEVRONS * SPACING + START - distance), length - distance)
@@ -227,6 +228,15 @@ function WayfinderController.point(place: Vector3?, text: string)
 	end
 	root.Parent = Workspace
 	update(0)
+end
+
+function WayfinderController.setPath(on: boolean)
+	isWanted = on
+	sincePlan = REPLAN_SECONDS
+end
+
+function WayfinderController.hasPath(): boolean
+	return isWanted
 end
 
 function WayfinderController.start()

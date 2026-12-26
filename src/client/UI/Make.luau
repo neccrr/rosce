@@ -2,6 +2,8 @@
 -- Short helpers for building interface elements.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local Icons = require(ReplicatedStorage.Shared.UI.Icons)
 local AudioController = require(script.Parent.Parent.Controllers.AudioController)
@@ -254,40 +256,72 @@ function Make.pill(text: string, fill: Color3, color: Color3, props: Props?): an
 	)
 end
 
-local DESIGN_SIZE = Vector2.new(1280, 720)
+type Layer = { root: any, scale: UIScale }
 
--- A layer over the 3D view. Small screens get a smaller interface, but never so small
--- that text is unreadable.
+local layers: { Layer } = {}
+local listeners: { () -> () } = {}
+
+local function fitLayer(layer: Layer)
+	layer.scale.Scale = Theme.scale
+	layer.root.Size = UDim2.fromScale(1 / Theme.scale, 1 / Theme.scale)
+end
+
+local function fit()
+	local camera = Workspace.CurrentCamera
+	if not camera or camera.ViewportSize.Y <= 1 then
+		return
+	end
+	local isDifferent = Theme.fit(camera.ViewportSize, UserInputService.TouchEnabled)
+	for _, layer in layers do
+		fitLayer(layer)
+	end
+	if isDifferent then
+		for _, listener in listeners do
+			listener()
+		end
+	end
+end
+
+local function watchCamera()
+	local camera = Workspace.CurrentCamera
+	if camera then
+		camera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
+	end
+	fit()
+end
+Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchCamera)
+watchCamera()
+
+-- Calls back when the screen has changed so much that windows must be drawn again, for
+-- example after a tablet is turned.
+function Make.whenResized(callback: () -> ())
+	table.insert(listeners, callback)
+end
+
+-- A layer over the 3D view.
 function Make.layer(name: string, props: Props): any
 	local gui = Make.new(
 		"ScreenGui",
 		merged({ Name = name, ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, props)
 	)
-	local uiScale = Make.new("UIScale")
+	local scale = Make.new("UIScale")
 	local root = Make.new("Frame", {
 		Name = "Root",
 		BackgroundTransparency = 1,
-		Size = UDim2.fromScale(1, 1),
 		Parent = gui,
-	}, { uiScale })
-	local function update()
-		local size = gui.AbsoluteSize
-		if size.X <= 0 or size.Y <= 0 then
-			return
-		end
-		local scale = math.clamp(math.min(size.X / DESIGN_SIZE.X, size.Y / DESIGN_SIZE.Y), 0.65, 1.5)
-		uiScale.Scale = scale
-		root.Size = UDim2.fromScale(1 / scale, 1 / scale)
-	end
-	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(update)
-	update()
+	}, { scale })
+	local layer = { root = root, scale = scale }
+	table.insert(layers, layer)
+	fitLayer(layer)
 	return root
 end
 
--- Removes everything a screen drew on a layer.
-function Make.clear(root: Instance)
+-- Removes everything a screen drew on a layer. With `isLeaving` its window fades out.
+function Make.clear(root: Instance, isLeaving: boolean?)
 	for _, child in root:GetChildren() do
-		if not child:IsA("UIScale") then
+		if child:IsA("CanvasGroup") and isLeaving and child.Name ~= "Leaving" then
+			Theme.close(child)
+		elseif not child:IsA("UIScale") then
 			child:Destroy()
 		end
 	end
@@ -302,18 +336,19 @@ function Make.shift(layer: Instance, width: number): number
 	if not gui or gui.AbsoluteSize.X <= 0 then
 		return 0
 	end
-	local scale = (gui:FindFirstChildWhichIsA("UIScale", true) :: UIScale).Scale
-	local free = (gui.AbsoluteSize.X / scale - width) / 2
-	return -math.clamp(PLAYER_LIST / scale - free, 0, math.max(0, free - 12))
+	local free = (gui.AbsoluteSize.X / Theme.scale - width) / 2
+	return -math.clamp(PLAYER_LIST / Theme.scale - free, 0, math.max(0, free - 12))
 end
+
+local DIM = 0.6 -- on top of the blur, see GraphicsController
 
 -- A window in the middle of the screen, over a dimmed view. Returns its content frame.
 function Make.window(parent: Instance, name: string, size: Vector2, animate: boolean): any
-	Make.new("Frame", {
+	local backdrop = Make.new("Frame", {
 		Name = "Backdrop",
 		Active = true, -- keeps clicks away from the room behind it
 		BackgroundColor3 = Theme.shade,
-		BackgroundTransparency = 0.55,
+		BackgroundTransparency = DIM,
 		Size = UDim2.new(1, 400, 1, 400),
 		Position = UDim2.fromOffset(-200, -200),
 		Parent = parent,
@@ -322,16 +357,18 @@ function Make.window(parent: Instance, name: string, size: Vector2, animate: boo
 		Name = name,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.new(0.5, Make.shift(parent, size.X), 0.5, 0),
-		Size = UDim2.new(1, -24, 1, -16),
+		Size = if Theme.compact then UDim2.new(1, -12, 1, -8) else UDim2.new(1, -24, 1, -16),
 		BackgroundColor3 = Theme.surface,
 		Parent = parent,
 	}, {
 		Make.new("UISizeConstraint", { MaxSize = size }),
 		Make.corner(Theme.panelRadius),
-		Make.padding(20, 16),
+		if Theme.compact then Make.padding(16, 10) else Make.padding(20, 16),
 	})
 	Theme.stroke(group)
 	if animate then
+		backdrop.BackgroundTransparency = 1
+		Theme.play(backdrop, Theme.motion.window, { BackgroundTransparency = DIM })
 		Theme.open(group)
 	end
 	return group
@@ -361,6 +398,143 @@ function Make.scroll(props: Props, children: Children?): any
 		Parent = scroll,
 	})
 	return scroll
+end
+
+local KNOB = 24
+local SLIDER_STEP = 0.05
+
+-- A slider from 0 to 1. `onMove` hears every change, `onDone` only the last one.
+function Make.slider(value: number, onMove: (number) -> (), onDone: (number) -> (), props: Props): any
+	local bar = Make.new("Frame", merged({ BackgroundTransparency = 1, Active = true }, props))
+	-- The knob stays inside the bar, so the track is shorter by one knob.
+	local track = Make.new("Frame", {
+		Name = "Track",
+		BackgroundColor3 = Theme.line,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, -KNOB, 0, 8),
+		Parent = bar,
+	}, { Make.corner(Theme.pill) })
+	local fill = Make.new("Frame", {
+		Name = "Fill",
+		BackgroundColor3 = Theme.accent,
+		Parent = track,
+	}, { Make.corner(Theme.pill) })
+	local knob = Make.new("Frame", {
+		Name = "Knob",
+		BackgroundColor3 = Theme.surface,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(KNOB, KNOB),
+		ZIndex = 2,
+		Parent = track,
+	}, {
+		Make.corner(Theme.pill),
+		Make.new("UIStroke", { Color = Theme.accent, Thickness = 3 }),
+		Make.new("UIScale"),
+	})
+	local function show()
+		fill.Size = UDim2.fromScale(value, 1)
+		knob.Position = UDim2.fromScale(value, 0.5)
+	end
+	show()
+
+	local connections: { RBXScriptConnection } = {}
+	local function letGo()
+		for _, connection in connections do
+			connection:Disconnect()
+		end
+		table.clear(connections)
+	end
+	local function follow(input: InputObject)
+		local share = (input.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X
+		local new = math.clamp(math.round(share / SLIDER_STEP) * SLIDER_STEP, 0, 1)
+		if new ~= value then
+			value = new
+			show()
+			onMove(value)
+		end
+	end
+	bar.InputBegan:Connect(function(input: InputObject)
+		local isTouch = input.UserInputType == Enum.UserInputType.Touch
+		if not isTouch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then
+			return
+		end
+		letGo()
+		Theme.play(knob.UIScale, Theme.motion.release, { Scale = 1.25 })
+		follow(input)
+		table.insert(
+			connections,
+			UserInputService.InputChanged:Connect(function(moved)
+				-- A mouse moves as another input than its button. A finger stays the same one.
+				if
+					moved == input
+					or (not isTouch and moved.UserInputType == Enum.UserInputType.MouseMovement)
+				then
+					follow(moved)
+				end
+			end)
+		)
+		table.insert(
+			connections,
+			UserInputService.InputEnded:Connect(function(ended)
+				if ended == input then
+					letGo()
+					Theme.play(knob.UIScale, Theme.motion.release, { Scale = 1 })
+					onDone(value)
+				end
+			end)
+		)
+	end)
+	bar.Destroying:Connect(letGo)
+	return bar
+end
+
+-- Two or more choices in one pill. The highlight slides to the chosen one.
+function Make.segments(texts: { string }, chosen: number, onChosen: (number) -> (), props: Props): any
+	local bar = Make.new(
+		"Frame",
+		merged({ BackgroundColor3 = Theme.raised }, props),
+		{ Make.corner(Theme.pill), Make.stroke() }
+	)
+	local width = 1 / #texts
+	local highlight = Make.new("Frame", {
+		Name = "Highlight",
+		BackgroundColor3 = Theme.accent,
+		Position = UDim2.fromScale((chosen - 1) * width, 0),
+		Size = UDim2.fromScale(width, 1),
+		Parent = bar,
+	}, { Make.corner(Theme.pill) })
+	local buttons = {}
+	for index, text in texts do
+		buttons[index] = Make.new("TextButton", {
+			Name = `option_{index}`,
+			BackgroundTransparency = 1,
+			Position = UDim2.fromScale((index - 1) * width, 0),
+			Size = UDim2.fromScale(width, 1),
+			Font = Theme.bold,
+			Text = text,
+			TextSize = Theme.small,
+			TextColor3 = if index == chosen then Theme.onAccent else Theme.muted,
+			ZIndex = 2,
+			Parent = bar,
+			Activated = function()
+				if index == chosen then
+					return
+				end
+				buttons[chosen].TextColor3 = Theme.muted
+				buttons[index].TextColor3 = Theme.onAccent
+				chosen = index
+				Theme.play(
+					highlight,
+					Theme.motion.spring,
+					{ Position = UDim2.fromScale((index - 1) * width, 0) }
+				)
+				AudioController.play("tab")
+				onChosen(index)
+			end,
+		})
+	end
+	return bar
 end
 
 -- A frame as tall as its content.

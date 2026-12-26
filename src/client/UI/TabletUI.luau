@@ -12,6 +12,7 @@ local Choices = require(Shared.Content.Clinic.Choices)
 local ClinicConfig = require(Shared.Clinic.ClinicConfig)
 local Dosing = require(Shared.Clinic.Dosing)
 local EkgView = require(script.Parent.EkgView)
+local GraphicsController = require(Client.Controllers.GraphicsController)
 local GearView = require(script.Parent.GearView)
 local Icons = require(Shared.UI.Icons)
 local Locale = require(Client.Controllers.Locale)
@@ -37,6 +38,10 @@ export type Draft = {
 	tablets: number?,
 	dose: number?,
 	steps: { string },
+	-- What was drawn last, so that only a change moves.
+	shownTab: Tab?,
+	shownPlan: string?,
+	hasVitals: boolean?,
 }
 
 export type Actions = {
@@ -57,14 +62,18 @@ local TABS: { { id: Tab, icon: string } } = {
 	{ id = "treatment", icon = "pill" },
 }
 local SIZE = Vector2.new(1010, 690)
-local HEADER = 76
-local PAGE_TOP = HEADER + 8 + Theme.touch + 10
+local UNDERLINE = 4
+local VITALS_WIDTH = 428
 local EVERY = "All"
 
 local TabletUI = {}
 
 function TabletUI.newDraft(): Draft
 	return { tab = "profile", search = "", steps = {} }
+end
+
+local function headerHeight(): number
+	return if Theme.compact then 58 else 76
 end
 
 local function entryOf(list: { any }, id: string?): any
@@ -138,10 +147,11 @@ end
 -- The pinned header -----------------------------------------------------------
 
 local function portrait(parent: Instance, patient: any)
+	local side = headerHeight()
 	local view = Make.new("ViewportFrame", {
 		Name = "Portrait",
 		BackgroundColor3 = Theme.skySoft,
-		Size = UDim2.fromOffset(HEADER, HEADER),
+		Size = UDim2.fromOffset(side, side),
 		Ambient = Color3.fromRGB(200, 205, 210),
 		LightColor = Color3.new(1, 1, 1),
 		Parent = parent,
@@ -155,6 +165,10 @@ local function portrait(parent: Instance, patient: any)
 		Parent = view,
 	})
 	view.CurrentCamera = camera
+	-- The patient breathes: the camera sinks and rises a little.
+	if not GraphicsController.isSaver() then
+		Theme.loop(camera, Theme.motion.breathe, { CFrame = camera.CFrame * CFrame.new(0.03, 0.06, 0) })
+	end
 end
 
 type Vital = { key: string, value: (any) -> string }
@@ -197,31 +211,31 @@ local VITALS: { Vital } = {
 		end,
 	},
 }
-local VITAL_WIDTHS = { 78, 58, 58, 58, 58, 64 }
+local VITAL_WIDTHS = { 80, 60, 60, 60, 62, 66 }
 
-local function vitalsStrip(parent: Instance, snapshot: ShiftMachine.Snapshot)
+local function vitalsStrip(parent: Instance, snapshot: ShiftMachine.Snapshot, draft: Draft)
 	local vitals = snapshot.orders.Vitals
 	local readings = if vitals then vitals.readings else nil
 	local strip = Make.new("Frame", {
 		Name = "Vitals",
 		AnchorPoint = Vector2.new(1, 0),
-		BackgroundColor3 = Theme.raised,
-		Position = UDim2.new(1, -56, 0, 0),
-		Size = UDim2.fromOffset(416, HEADER - 26),
+		BackgroundTransparency = 1,
+		Position = UDim2.new(1, -Theme.touch - 12, 0, 0),
+		Size = UDim2.new(0, VITALS_WIDTH, 1, -(if Theme.compact then 22 else 28)),
 		Parent = parent,
 	}, {
-		Make.corner(),
-		Make.padding(8, 5),
-		Make.list({ FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 5) }),
+		Make.list({ FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8) }),
 	})
 	for index, vital in VITALS do
 		Make.new("Frame", {
 			Name = "vital_" .. vital.key,
-			BackgroundTransparency = 1,
+			BackgroundColor3 = if readings then Theme.skySoft else Theme.raised,
 			LayoutOrder = index,
 			Size = UDim2.new(0, VITAL_WIDTHS[index], 1, 0),
 			Parent = strip,
 		}, {
+			Make.corner(),
+			Make.padding(0, if Theme.compact then 1 else 5),
 			Make.text(Locale.get("vital_" .. vital.key), {
 				TextSize = 13,
 				TextColor3 = Theme.muted,
@@ -232,27 +246,38 @@ local function vitalsStrip(parent: Instance, snapshot: ShiftMachine.Snapshot)
 				Font = Theme.bold,
 				TextColor3 = if readings then Theme.ink else Theme.muted,
 				TextXAlignment = Enum.TextXAlignment.Center,
-				Position = UDim2.fromOffset(0, 17),
+				Position = UDim2.fromOffset(0, 16),
 			}),
 		})
 	end
+	if readings and not draft.hasVitals then
+		draft.hasVitals = true
+		Theme.stagger(strip)
+	end
 end
 
-local function header(window: Instance, snapshot: ShiftMachine.Snapshot)
+local function header(window: Instance, snapshot: ShiftMachine.Snapshot, draft: Draft)
 	local patient = snapshot.patient :: any
 	local bar = Make.new("Frame", {
 		Name = "PatientHeader",
 		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0, HEADER),
+		Size = UDim2.new(1, 0, 0, headerHeight()),
 		Parent = window,
 	})
+	local left = headerHeight() + 14
+	local right = Theme.touch + 12
 	portrait(bar, patient)
 	local facts = Make.new("Frame", {
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(HEADER + 14, 0),
-		Size = UDim2.new(1, -(HEADER + 14 + 486), 1, 0),
+		Position = UDim2.fromOffset(left, 0),
+		Size = UDim2.new(1, -(left + right + VITALS_WIDTH + 14), 1, 0),
 		Parent = bar,
-	}, { Make.list({ Padding = UDim.new(0, 3) }) })
+	}, {
+		Make.list({
+			Padding = UDim.new(0, if Theme.compact then 0 else 3),
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+		}),
+	})
 	local function line(name: string, text: string, order: number, props: { [string]: any })
 		local label = Make.text(text, {
 			Name = name,
@@ -265,8 +290,8 @@ local function header(window: Instance, snapshot: ShiftMachine.Snapshot)
 			label[key] = value
 		end
 	end
-	line("PatientName", patient.name, 1, { Font = Theme.bold, TextSize = 24 })
-	line("Complaint", Locale.pick(patient.complaint), 2, { Font = Theme.medium })
+	line("PatientName", patient.name, 1, { Font = Theme.bold, TextSize = if Theme.compact then 19 else 24 })
+	line("Complaint", Locale.pick(patient.complaint), 2, { Font = Theme.medium, TextSize = Theme.small })
 	local department = entryOf(Choices.departments, patient.department)
 	line(
 		"Person",
@@ -276,7 +301,7 @@ local function header(window: Instance, snapshot: ShiftMachine.Snapshot)
 		3,
 		{ TextSize = Theme.small, TextColor3 = Theme.muted }
 	)
-	vitalsStrip(bar, snapshot)
+	vitalsStrip(bar, snapshot, draft)
 
 	-- Protective equipment is a safety rule, not a test, so it stands on its own.
 	local danger = patient.airborne
@@ -285,10 +310,10 @@ local function header(window: Instance, snapshot: ShiftMachine.Snapshot)
 		Name = "Safety",
 		AnchorPoint = Vector2.new(1, 1),
 		BackgroundColor3 = if danger then Theme.badSoft else Theme.goodSoft,
-		Position = UDim2.new(1, -56, 1, 0),
-		Size = UDim2.fromOffset(416, 22),
+		Position = UDim2.new(1, -right, 1, 0),
+		Size = UDim2.fromOffset(VITALS_WIDTH, if Theme.compact then 19 else 22),
 		Parent = bar,
-	}, { Make.corner(6) })
+	}, { Make.corner(Theme.pill) })
 	Make.tagged(
 		if danger then "shieldAlert" else "shieldCheck",
 		Locale.get(if danger then "gearNeeded" else "gearNotNeeded"),
@@ -325,7 +350,7 @@ local function profileTab(page: Instance, snapshot: ShiftMachine.Snapshot, actio
 			end, {
 				Name = "ask_" .. id,
 				LayoutOrder = 1 + index,
-				Size = UDim2.new(1, 0, 0, 40),
+				Size = UDim2.new(1, 0, 0, Theme.tap(42)),
 				Parent = left,
 			})
 		else
@@ -373,17 +398,15 @@ local function testCard(order: Choices.Order, status: string?, index: number, ac
 			Size = UDim2.new(1, -36, 0, 0),
 		}),
 	})
+	if status ~= "ordered" then
+		Make.text(Locale.pick(order.info), {
+			TextSize = 14,
+			TextColor3 = Theme.muted,
+			Position = UDim2.fromOffset(0, 36),
+			Parent = frame,
+		})
+	end
 	if status == nil or status == "ordered" then
-		if status == nil then
-			Make.text(Locale.pick(order.info), {
-				TextSize = 14,
-				TextColor3 = Theme.muted,
-				TextWrapped = false,
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				Position = UDim2.fromOffset(0, 35),
-				Parent = frame,
-			})
-		end
 		Make.button(
 			Locale.get(if status then "cancelOrder" else "placeOrder"),
 			if status then nil else "primary",
@@ -394,7 +417,7 @@ local function testCard(order: Choices.Order, status: string?, index: number, ac
 				Name = "order_" .. order.id,
 				AnchorPoint = Vector2.new(0, 1),
 				Position = UDim2.fromScale(0, 1),
-				Size = UDim2.new(1, 0, 0, 34),
+				Size = UDim2.new(1, 0, 0, Theme.tap(36)),
 				TextSize = Theme.small,
 				Parent = frame,
 			}
@@ -479,7 +502,12 @@ local function resultCard(
 			function()
 				actions.change("lightbox", order.id)
 			end,
-			{ Name = "open_" .. order.id, LayoutOrder = 5, Size = UDim2.new(1, 0, 0, 38), Parent = frame }
+			{
+				Name = "open_" .. order.id,
+				LayoutOrder = 5,
+				Size = UDim2.new(1, 0, 0, Theme.tap(40)),
+				Parent = frame,
+			}
 		)
 	end
 	return frame
@@ -501,7 +529,8 @@ local function ordersTab(page: Instance, snapshot: ShiftMachine.Snapshot, draft:
 		heading(Locale.get("chooseTests"), 1),
 		note(Locale.get("chooseTestsInfo"), 2),
 	})
-	local cards = grid(2, 104, { LayoutOrder = 3, Parent = left })
+	-- Room for the name, two lines about the test and the button.
+	local cards = grid(2, 18 + 58 + Theme.tap(36), { Name = "Cards", LayoutOrder = 3, Parent = left })
 	local right = Make.scroll({
 		Name = "OrderResults",
 		Position = UDim2.new(0.58, 6, 0, 0),
@@ -558,7 +587,7 @@ local function pickList(
 		end, {
 			Name = `{field}_{item.id}`,
 			LayoutOrder = index,
-			Size = UDim2.new(1, 0, 0, 42),
+			Size = UDim2.new(1, 0, 0, Theme.tap(44)),
 			Parent = scroll,
 		})
 		table.insert(items, {
@@ -595,7 +624,7 @@ local WIDGETS: { [string]: (any, any, any, Draft, Actions) -> boolean } = {
 	-- TB tablets by weight.
 	Tablets = function(parent, _, readings, draft, actions)
 		weightLine(readings, 2).Parent = parent
-		local formulas = grid(2, 40, { LayoutOrder = 3, Parent = parent })
+		local formulas = grid(2, Theme.tap(42), { LayoutOrder = 3, Parent = parent })
 		for index, formula in Choices.formulas do
 			option(Locale.pick(formula.text), draft.formula == formula.id, function()
 				actions.change("formula", formula.id)
@@ -611,7 +640,8 @@ local WIDGETS: { [string]: (any, any, any, Draft, Actions) -> boolean } = {
 			Locale.get("tabletsADay", tablets),
 			{ Name = "TabletCount", LayoutOrder = 4, Parent = parent }
 		)
-		local row = grid(Dosing.maxTablets, 48, { Name = "Tablets", LayoutOrder = 5, Parent = parent })
+		local row =
+			grid(Dosing.maxTablets, Theme.tap(48), { Name = "Tablets", LayoutOrder = 5, Parent = parent })
 		for count = 1, Dosing.maxTablets do
 			option(tostring(count), count <= tablets, function()
 				actions.change("tablets", count)
@@ -632,7 +662,7 @@ local WIDGETS: { [string]: (any, any, any, Draft, Actions) -> boolean } = {
 			return false
 		end
 		note(Locale.pick(plan.guide), 3).Parent = parent
-		local options = grid(2, 56, { LayoutOrder = 4, Parent = parent })
+		local options = grid(2, Theme.tap(56), { LayoutOrder = 4, Parent = parent })
 		for index in plan.choices do
 			local amount = Dosing.amount(therapy.plan, index, readings.weight)
 			option(`{amount} {Locale.pick(plan.unit)}`, draft.dose == index, function()
@@ -644,7 +674,7 @@ local WIDGETS: { [string]: (any, any, any, Draft, Actions) -> boolean } = {
 	-- What to do first in an emergency.
 	Checklist = function(parent, _, _, draft, actions)
 		note(Locale.get("checklistInfo"), 2).Parent = parent
-		local steps = grid(2, 46, { LayoutOrder = 3, Parent = parent })
+		local steps = grid(2, Theme.tap(48), { LayoutOrder = 3, Parent = parent })
 		for index, step in Choices.steps do
 			local position = table.find(draft.steps, step.id)
 			option(Locale.pick(step.text), position ~= nil, function()
@@ -668,6 +698,7 @@ local function planDrawer(
 	actions: Actions,
 	top: number
 )
+	local button = Theme.tap(46)
 	local drawer = Make.new("Frame", {
 		Name = "Plan",
 		BackgroundColor3 = Theme.raised,
@@ -677,9 +708,9 @@ local function planDrawer(
 	}, { Make.corner(), Make.padding(14, 12) })
 	local list = Make.scroll({
 		Name = "PlanWidget",
-		Size = UDim2.new(1, 0, 1, -84),
+		Size = UDim2.new(1, 0, 1, -button - 38),
 		Parent = drawer,
-	}, { heading(Locale.get("plan"), 1) })
+	}, { not Theme.compact and heading(Locale.get("plan"), 1) })
 
 	local vitals = snapshot.orders.Vitals
 	local therapy = entryOf(Choices.therapies, draft.therapy)
@@ -694,6 +725,12 @@ local function planDrawer(
 		complete = true
 		Make.text(Locale.pick(therapy.text), { Font = Theme.bold, LayoutOrder = 2, Parent = list })
 		note(Locale.get("planSimple"), 3).Parent = list
+	end
+
+	-- The fields of a new treatment spring into place.
+	if draft.shownPlan ~= draft.therapy then
+		draft.shownPlan = draft.therapy
+		Theme.stagger(list)
 	end
 
 	local waiting = false
@@ -718,7 +755,7 @@ local function planDrawer(
 			AutomaticSize = Enum.AutomaticSize.None,
 			TextYAlignment = Enum.TextYAlignment.Center,
 			AnchorPoint = Vector2.new(0, 1),
-			Position = UDim2.new(0, 0, 1, -50),
+			Position = UDim2.new(0, 0, 1, -button - 4),
 			Size = UDim2.new(1, 0, 0, 30),
 			Parent = drawer,
 		}
@@ -732,7 +769,7 @@ local function planDrawer(
 			Name = "Treat",
 			AnchorPoint = Vector2.new(0, 1),
 			Position = UDim2.fromScale(0, 1),
-			Size = UDim2.new(1, 0, 0, 46),
+			Size = UDim2.new(1, 0, 0, button),
 			Parent = drawer,
 			TextColor3 = if ready then Theme.onAccent else Theme.muted,
 		}
@@ -743,11 +780,13 @@ local function treatmentTab(page: Instance, snapshot: ShiftMachine.Snapshot, dra
 	local patient = snapshot.patient :: any
 	local filter = draft.filter or patient.department
 	local items: { Filtered } = {}
+	local barHeight = Theme.tap(38)
 
 	local bar = Make.new("Frame", {
 		Name = "Filters",
 		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0, 38),
+		-- On a phone the plan needs the whole height, so the row ends beside it.
+		Size = UDim2.new(if Theme.compact then 0.61 else 1, 0, 0, barHeight),
 		Parent = page,
 	})
 	local search = Make.new("TextBox", {
@@ -757,7 +796,7 @@ local function treatmentTab(page: Instance, snapshot: ShiftMachine.Snapshot, dra
 		Font = Theme.medium,
 		PlaceholderColor3 = Theme.muted,
 		PlaceholderText = Locale.get("searchTreatment"),
-		Size = UDim2.new(0, 250, 1, 0),
+		Size = UDim2.new(0, 222, 1, 0),
 		Text = draft.search,
 		TextColor3 = Theme.ink,
 		TextSize = Theme.small,
@@ -773,35 +812,46 @@ local function treatmentTab(page: Instance, snapshot: ShiftMachine.Snapshot, dra
 		Position = UDim2.new(0, -27, 0.5, 0),
 		Parent = search,
 	})
+	-- All chips share the rest of the row, so that none is cut off.
 	local chips = Make.new("Frame", {
 		Name = "Chips",
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(262, 0),
-		Size = UDim2.new(1, -262, 1, 0),
+		Position = UDim2.fromOffset(230, 0),
+		Size = UDim2.new(1, -224, 1, 0),
 		Parent = bar,
 	}, { Make.list({ FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6) }) })
-	local function chip(id: string, text: string, order: number)
+	local share = 1 / (#Choices.departments + 1)
+	local function chip(id: string, text: string, icon: string, order: number)
 		local chosen = filter == id
-		Make.button(text, if chosen then "primary" else nil, function()
-			actions.remember("search", "")
-			actions.change("filter", id)
-		end, {
-			Name = "filter_" .. id,
-			LayoutOrder = order,
-			AutomaticSize = Enum.AutomaticSize.X,
-			Size = UDim2.new(0, 0, 1, 0),
-			TextSize = 14,
-			TextWrapped = false,
-			Parent = chips,
-		})
-		Make.padding(14, 0).Parent = chips["filter_" .. id]
+		local button = Make.button(
+			if Theme.compact then "" else text,
+			if chosen then "primary" else nil,
+			function()
+				actions.remember("search", "")
+				actions.change("filter", id)
+			end,
+			{
+				Name = "filter_" .. id,
+				LayoutOrder = order,
+				Size = UDim2.new(share, -6, 1, 0),
+				TextSize = 14,
+				Parent = chips,
+			}
+		)
+		if Theme.compact then
+			Icons.new(icon, 22, button.TextColor3, {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.5),
+				Parent = button,
+			})
+		end
 	end
-	chip(EVERY, Locale.get("everyDepartment"), 0)
+	chip(EVERY, Locale.get("everyDepartment"), "hospital", 0)
 	for index, department in Choices.departments do
-		chip(department.id, Locale.pick(department.short), index)
+		chip(department.id, Locale.pick(department.short), department.icon, index)
 	end
 
-	local top = 48
+	local top = barHeight + 10
 	pickList(page, Choices.diagnoses, "diagnosis", draft, actions, items, {
 		Name = "Diagnoses",
 		Position = UDim2.fromOffset(0, top),
@@ -812,7 +862,7 @@ local function treatmentTab(page: Instance, snapshot: ShiftMachine.Snapshot, dra
 		Position = UDim2.new(0.3, 4, 0, top),
 		Size = UDim2.new(0.31, -4, 1, -top),
 	})
-	planDrawer(page, snapshot, draft, actions, top)
+	planDrawer(page, snapshot, draft, actions, if Theme.compact then 0 else top)
 
 	-- Searching looks through every department. Hiding buttons instead of drawing the page
 	-- again keeps the cursor in the search box.
@@ -839,46 +889,64 @@ function TabletUI.render(
 	animate: boolean
 )
 	local window = Make.window(parent, "Tablet", SIZE, animate)
-	header(window, snapshot)
+	header(window, snapshot, draft)
 	Make.closeButton(window, actions.close)
 
+	local gap = if Theme.compact then 4 else 8
+	local barTop = headerHeight() + gap
 	local bar = Make.new("Frame", {
 		Name = "Tabs",
-		BackgroundColor3 = Theme.raised,
-		Position = UDim2.fromOffset(0, HEADER + 8),
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(0, barTop),
 		Size = UDim2.new(1, 0, 0, Theme.touch),
 		Parent = window,
 	}, {
-		Make.corner(Theme.pill),
-		Make.list({ FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new() }),
+		Make.new("Frame", {
+			Name = "Line",
+			AnchorPoint = Vector2.new(0, 1),
+			BackgroundColor3 = Theme.line,
+			Position = UDim2.fromScale(0, 1),
+			Size = UDim2.new(1, 0, 0, 2),
+		}),
 	})
+	local width = 1 / #TABS
+	local at, from = 1, 1
 	for index, tab in TABS do
 		local chosen = draft.tab == tab.id
-		local button = Make.iconButton(
-			tab.icon,
-			Locale.get("tab_" .. tab.id),
-			if chosen then "primary" else nil,
-			function()
-				actions.change("tab", tab.id)
-			end,
-			{
-				Name = "tab_" .. tab.id,
-				LayoutOrder = index,
-				Size = UDim2.new(1 / #TABS, 0, 1, 0),
-				Parent = bar,
-			}
-		)
-		if not chosen then
-			button.BackgroundTransparency = 1
-			button:FindFirstChildOfClass("UIStroke"):Destroy()
+		if chosen then
+			at = index
 		end
+		if (draft.shownTab or draft.tab) == tab.id then
+			from = index
+		end
+		local button = Make.iconButton(tab.icon, Locale.get("tab_" .. tab.id), nil, function()
+			actions.change("tab", tab.id)
+		end, {
+			Name = "tab_" .. tab.id,
+			BackgroundTransparency = 1,
+			Font = Theme.bold,
+			Position = UDim2.fromScale((index - 1) * width, 0),
+			Size = UDim2.fromScale(width, 1),
+			TextColor3 = if chosen then Theme.accent else Theme.muted,
+			Parent = bar,
+		})
+		button:FindFirstChildOfClass("UIStroke"):Destroy()
 	end
+	local underline = Make.new("Frame", {
+		Name = "Underline",
+		AnchorPoint = Vector2.new(0, 1),
+		BackgroundColor3 = Theme.accent,
+		Position = UDim2.fromScale((from - 1) * width, 1),
+		Size = UDim2.new(width, 0, 0, UNDERLINE),
+		Parent = bar,
+	}, { Make.corner(Theme.pill) })
 
+	local pageTop = barTop + Theme.touch + gap + 2
 	local page = Make.new("Frame", {
 		Name = "Page",
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(0, PAGE_TOP),
-		Size = UDim2.new(1, 0, 1, -PAGE_TOP),
+		Position = UDim2.fromOffset(0, pageTop),
+		Size = UDim2.new(1, 0, 1, -pageTop),
 		Parent = window,
 	})
 	if draft.tab == "orders" then
@@ -888,6 +956,18 @@ function TabletUI.render(
 	else
 		profileTab(page, snapshot, actions)
 	end
+
+	if at ~= from then
+		Theme.play(underline, Theme.motion.spring, { Position = UDim2.fromScale((at - 1) * width, 1) })
+	end
+	if animate or at ~= from then
+		for _, list in page:GetChildren() do
+			if list:IsA("ScrollingFrame") then
+				Theme.stagger(list:FindFirstChild("Cards") or list, if animate then 0.1 else 0)
+			end
+		end
+	end
+	draft.shownTab = draft.tab
 end
 
 -- Protective equipment --------------------------------------------------------

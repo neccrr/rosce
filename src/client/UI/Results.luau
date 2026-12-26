@@ -15,17 +15,20 @@ local PASS_COLOR_FROM = 70 -- only colours the number; it is not a pass mark
 
 local Results = {}
 
-local function frame(parent: Instance, title: string, subtitle: string, buttons: { Button }): any
-	local panel = Make.panel({
-		Name = "Results",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.new(1, -40, 1, -24),
-		Parent = parent,
-	}, {
-		Make.new("UISizeConstraint", { MaxSize = Vector2.new(940, 660) }),
-		Make.padding(24, 18),
-	})
+local TOP = 66 -- below the title
+
+local function bottom(): number
+	return Theme.touch + 14
+end
+
+local function frame(
+	parent: Instance,
+	title: string,
+	subtitle: string,
+	buttons: { Button },
+	animate: boolean
+): any
+	local panel = Make.window(parent, "Results", Vector2.new(940, 660), animate)
 	Make.text(title, {
 		Font = Theme.bold,
 		TextSize = 26,
@@ -44,7 +47,7 @@ local function frame(parent: Instance, title: string, subtitle: string, buttons:
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.new(1, 0, 0, 44),
+		Size = UDim2.new(1, 0, 0, Theme.touch),
 		Parent = panel,
 	}, {
 		Make.list({
@@ -55,7 +58,7 @@ local function frame(parent: Instance, title: string, subtitle: string, buttons:
 	for index, button in buttons do
 		Make.button(button.text, button.style, button.onActivated, {
 			Name = button.name,
-			Size = UDim2.fromOffset(210, 44),
+			Size = UDim2.fromOffset(210, Theme.touch),
 			LayoutOrder = index,
 			Parent = row,
 		})
@@ -84,12 +87,12 @@ local function percentColor(percent: number): Color3
 	return if percent >= PASS_COLOR_FROM then Theme.goodText else Theme.warnText
 end
 
-local function summary(panel: Instance, percent: number, children: { any })
+local function summary(panel: Instance, percent: number, children: { any }, animate: boolean)
 	local box = Make.new("Frame", {
 		Name = "Summary",
 		BackgroundColor3 = Theme.raised,
-		Position = UDim2.fromOffset(0, 66),
-		Size = UDim2.new(0.3, -10, 1, -124),
+		Position = UDim2.fromOffset(0, TOP),
+		Size = UDim2.new(0.3, -10, 1, -TOP - bottom()),
 		Parent = panel,
 	}, {
 		Make.corner(),
@@ -107,6 +110,13 @@ local function summary(panel: Instance, percent: number, children: { any })
 		if child then
 			child.Parent = box
 		end
+	end
+	if animate then
+		local label = box.Percent
+		Theme.count(label, 0, percent, function(value)
+			label.Text = `{value}%`
+		end, 0.25)
+		Theme.stagger(box, 0.15)
 	end
 end
 
@@ -189,8 +199,8 @@ end
 local function rowsScroll(panel: Instance): any
 	return Make.scroll({
 		Name = "Rows",
-		Position = UDim2.new(0.3, 8, 0, 66),
-		Size = UDim2.new(0.7, -8, 1, -124),
+		Position = UDim2.new(0.3, 8, 0, TOP),
+		Size = UDim2.new(0.7, -8, 1, -TOP - bottom()),
 		Parent = panel,
 	})
 end
@@ -199,9 +209,9 @@ local function flaggedColor(flagged: number): Color3?
 	return if flagged > 0 then Theme.badText else nil
 end
 
-function Results.renderCard(parent: Instance, card: Types.ScoreCard, buttons: { Button })
+function Results.renderCard(parent: Instance, card: Types.ScoreCard, buttons: { Button }, animate: boolean)
 	local title = Locale.get("scoreCard") .. (if card.timedOut then ` · {Locale.get("timeUp")}` else "")
-	local panel = frame(parent, title, Locale.pick(card.title), buttons)
+	local panel = frame(parent, title, Locale.pick(card.title), buttons, animate)
 	local time = Make.clock(card.timeUsed)
 		.. (if card.timeLimit then ` / {Make.clock(card.timeLimit)}` else "")
 	summary(panel, card.percent, {
@@ -215,12 +225,21 @@ function Results.renderCard(parent: Instance, card: Types.ScoreCard, buttons: { 
 		fact(Locale.get("stepsMissed"), tostring(card.missed), 3),
 		fact(Locale.get("criticalFlags"), tostring(card.flagged), 4, flaggedColor(card.flagged)),
 		fact(Locale.get("timeUsed"), time, 5),
-	})
-	addRows(rowsScroll(panel), card, 0)
+	}, animate)
+	local scroll = rowsScroll(panel)
+	addRows(scroll, card, 0)
+	if animate then
+		Theme.stagger(scroll, 0.15)
+	end
 end
 
-function Results.renderReport(parent: Instance, report: Types.ExamReport, buttons: { Button })
-	local panel = frame(parent, Locale.get("examReport"), Locale.get("overall"), buttons)
+function Results.renderReport(
+	parent: Instance,
+	report: Types.ExamReport,
+	buttons: { Button },
+	animate: boolean
+)
+	local panel = frame(parent, Locale.get("examReport"), Locale.get("overall"), buttons, animate)
 	local facts =
 		{ fact(Locale.get("criticalFlags"), tostring(report.flagged), 1, flaggedColor(report.flagged)) }
 	for index, card in report.cards do
@@ -229,7 +248,7 @@ function Results.renderReport(parent: Instance, report: Types.ExamReport, button
 			fact(Locale.pick(card.title), `{card.percent}%`, index + 1, percentColor(card.percent))
 		)
 	end
-	summary(panel, report.percent, facts)
+	summary(panel, report.percent, facts, animate)
 	local scroll = rowsScroll(panel)
 	for index, card in report.cards do
 		local base = index * 1000
