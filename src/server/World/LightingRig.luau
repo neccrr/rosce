@@ -1,5 +1,5 @@
 --!strict
--- The light of the whole hospital: daylight outside, warm lamps in reception, neutral
+-- The light of the whole hospital: daylight outside, warm lamps in the atrium, neutral
 -- lamps in the rooms. Every number that decides how bright the game looks is in this file,
 -- except the weaker sun of Mobile Saver, which is in GraphicsController.
 
@@ -18,7 +18,7 @@ local LightingRig = {}
 -- The lamps of each part of the building. Several of them reach every spot, and their
 -- light adds up, so each one is weak.
 LightingRig.zones = {
-	Reception = { color = rgb(255, 246, 232), brightness = 0.3, range = 26, down = true },
+	Atrium = { color = rgb(255, 246, 232), brightness = 0.45, range = 32, down = true },
 	Corridor = { color = rgb(255, 250, 242), brightness = 0.17, range = 22 },
 	Clinical = { color = rgb(242, 250, 255), brightness = 0.3, range = 22, down = true },
 } :: { [string]: Zone }
@@ -85,7 +85,7 @@ function LightingRig.apply()
 	end
 end
 
--- `shadows` is for the one lamp in the middle of reception. More of them would cost too
+-- `shadows` is for the one lamp in the middle of the atrium. More of them would cost too
 -- much on a phone.
 function LightingRig.lamp(parent: Instance, zone: Zone, shadows: boolean?)
 	local lamp: Light

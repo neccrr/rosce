@@ -34,6 +34,7 @@ Build.colors = {
 	rug = Color3.fromRGB(150, 184, 180),
 	lawn = Color3.fromRGB(112, 158, 88),
 	bark = Color3.fromRGB(112, 84, 62),
+	asphalt = Color3.fromRGB(86, 92, 100),
 	night = Color3.fromRGB(14, 24, 34),
 	screen = Color3.fromRGB(125, 211, 252),
 	-- The colour of a part of the hospital: on its floor, door and signs.
@@ -43,6 +44,10 @@ Build.colors = {
 	mint = Color3.fromRGB(20, 184, 166), -- protective equipment
 	amber = Color3.fromRGB(245, 158, 11), -- take care
 	coral = Color3.fromRGB(239, 68, 68), -- emergencies
+	-- The lights over the exam rooms: free, in use, and a patient is waiting.
+	free = Color3.fromRGB(16, 185, 129),
+	used = Color3.fromRGB(56, 189, 248),
+	waiting = Color3.fromRGB(251, 191, 36),
 }
 
 -- What each colour is made of. Everything else is smooth plastic.
@@ -62,6 +67,7 @@ local madeOf: { [string]: Enum.Material } = {
 	lawn = Enum.Material.Grass,
 	bark = Enum.Material.Wood,
 	slats = Enum.Material.WoodPlanks,
+	asphalt = Enum.Material.Asphalt,
 	tile = Enum.Material.CeramicTiles,
 }
 -- The pictures on top of them, from src/materials. Each goes with exactly one material.

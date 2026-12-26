@@ -187,8 +187,11 @@ The checks on GitHub report the same message on each pull request.
 | `src/shared/UI/Icons.luau` | the icons |
 | `src/shared/UI/Sounds.luau` | the sounds note by note, the music and the starting volumes |
 | `src/server/World/LightingRig.luau` | daylight, air, colours, glow, and the lamps of each zone |
-| `src/server/World/Architecture.luau` | walls, windows, door frames, lamps, seats, plants and the garden |
-| `src/server/World/Hospital.luau` | the plan of the building, reception and the corridor posters |
+| `src/server/World/Architecture.luau` | walls, glass, windows, door frames, lamps, seats, plants and palms |
+| `src/shared/Body/Layout.luau`, `src/shared/Clinic/ClinicLayout.luau` | where the atrium, the wings and each room are |
+| `src/server/World/Hospital.luau` | the walls, the wings and the corridor posters |
+| `src/server/World/Atrium.luau` | reception, seats, pharmacy window, top doctors and signs |
+| `src/server/World/Emergency.luau`, `src/server/World/Exterior.luau` | the emergency bay, and everything outside |
 | `src/shared/Body/Build.luau` | the colours of the hospital and the material of each colour |
 | `src/client/Controllers/WayfinderController.luau` | the glowing path and its marker |
 | `src/shared/Gear/GearCatalog.luau` | the coat, badge and PPE worn on the avatar |
@@ -217,6 +220,9 @@ To use your own model, make a folder `Assets/Hospital` in ReplicatedStorage and 
 | `PalmTree` | 11 × 15 × 11 | [Palm Tree (Realistic)](https://create.roblox.com/store/asset/10562894034) by natty_buggg |
 | `WaterCooler` | 1.5 × 4.7 × 1.5 | [Water cooler](https://create.roblox.com/store/asset/8512549407) by SamvelGamersYT |
 | `WaitingBench` | length of the bench × 3.4 × 2.4 | [Hospital Waiting Chairs](https://create.roblox.com/store/asset/1431897996) by Cake_Boy22 |
+| `ReceptionDesk` | 16 × 3.8 × 4.4 | [Curved Reception Desk](https://create.roblox.com/store/asset/8367954223) by Lumedal |
+| `Ambulance` | 8 × 9 × 19 | [Ambulance](https://create.roblox.com/store/asset/16626708100) by MrPaul_Superstar |
+| `Stretcher` | 3.6 × 4 × 7.6 | [Hospital Stretcher Mesh](https://create.roblox.com/store/asset/18659872391) by pizzafriday17 |
 
 If a model faces the wrong way, give it a number attribute `Turn` with the degrees to turn it, such as 90.
 

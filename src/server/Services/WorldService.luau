@@ -46,7 +46,7 @@ function WorldService.build(order: { string }, resolved: { [string]: Types.Check
 	end
 
 	for index, station in order do
-		local frame = Hospital.roomFrame(index)
+		local frame = Layout.stationRoom(index)
 		areas[station] = { frame = frame, half = half }
 		local room = rooms[index]
 		room:SetAttribute("Station", station)

@@ -25,7 +25,7 @@ export type Route = {
 	total: number,
 }
 
--- A way in: the corridor first, then the door, and so on to the spot.
+-- A way in from the middle of the atrium: the corridor first, then the door, and so on to the spot.
 -- From an open step, everything after it can be reached directly from anywhere after it.
 type Step = { key: string, point: Vector3, open: boolean? }
 export type Chain = { Step }
@@ -69,8 +69,8 @@ local function wayTo(goal: Goal): (Chain, CFrame, string)
 	local function add(key: string, point: Vector3, open: boolean?)
 		table.insert(chain, { key = key, point = point, open = open })
 	end
+	add("hall", Layout.hall.middle)
 	if goal.place == "Reception" or goal.place == "Exit" then
-		add("hall", Vector3.new(-Layout.reception.X + 3, 0, LANE), true)
 		if goal.place == "Exit" then
 			add("foyer", ClinicLayout.foyer)
 			add("exit", ClinicLayout.entrance)
@@ -83,7 +83,7 @@ local function wayTo(goal: Goal): (Chain, CFrame, string)
 			return chain, seat, "Sit"
 		end
 		-- All seats taken: stand in a row in front of them.
-		local place = Vector3.new(-31 + ((goal.turn - #seats - 1) % 10) * SIDE, 0, 9)
+		local place = ClinicLayout.queue * Vector3.new(((goal.turn - #seats - 1) % 10) * SIDE, 0, 0)
 		add(`stand{goal.turn}`, place)
 		return chain, look(place, place - Vector3.zAxis), "Stand"
 	end
@@ -92,8 +92,11 @@ local function wayTo(goal: Goal): (Chain, CFrame, string)
 	local frame = ClinicLayout.room(index)
 	local spot = ClinicLayout.spots[goal.spot]
 	local half = Layout.room.Z / 2
-	local lane = if index % 2 == 1 then -LANE else LANE
-	add(`lane{index}`, Vector3.new(frame.X, 0, lane))
+	local place = ClinicLayout.place(index)
+	local wing = Layout.wings[place.wing]
+	local along = (place.column - 0.5) * Layout.room.X
+	add(`wing{place.wing}`, wing.frame.Position, true)
+	add(`lane{index}`, wing.frame * Vector3.new(along, 0, place.side * LANE))
 	add(`door{index}`, frame * Vector3.new(0, 0, -half - 0.6))
 	add(`hub{index}`, frame * HUB)
 	for step, point in spot.way do
@@ -103,13 +106,13 @@ local function wayTo(goal: Goal): (Chain, CFrame, string)
 		return chain, frame * spot.frame, spot.shape
 	end
 	-- Someone else is there: wait along the wall beside the door.
-	while #chain > 3 do
+	while chain[#chain].key ~= `hub{index}` do
 		table.remove(chain)
 	end
 	local side = if goal.turn % 2 == 0 then 1 else -1
-	local place = frame * Vector3.new(side * (4 + (goal.turn // 2) * SIDE), 0, -9.4)
-	add(`wait{index}:{goal.turn}`, place)
-	return chain, look(place, frame.Position), "Stand"
+	local wait = frame * Vector3.new(side * (4 + (goal.turn // 2) * SIDE), 0, -9.4)
+	add(`wait{index}:{goal.turn}`, wait)
+	return chain, look(wait, frame.Position), "Stand"
 end
 
 local function slice(chain: Chain, last: number): Chain

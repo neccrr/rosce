@@ -44,8 +44,6 @@ return {
 		"Consult4",
 		"Consult5",
 		"Consult6",
-		"Consult7",
-		"Consult8",
 	},
 
 	-- Put on in this order, taken off in `doffing` order.

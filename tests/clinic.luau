@@ -659,6 +659,20 @@ return function(test, equal)
 		equal(machine.phase, "summary")
 	end)
 
+	-- The atrium has a wall on every side, with one way through each part of it.
+	local function checkAtrium(point, label)
+		local hall = Layout.hall
+		local place = point - hall.middle
+		local x, z = math.abs(place.X), math.abs(place.Z)
+		if math.abs(x - hall.half.X) < 0.3 and z < hall.half.Y then
+			assert(z < 5.5, `{label} through a side wall at {point}`)
+		elseif math.abs(z - hall.half.Y) < 0.3 and x < hall.half.X then
+			local bay = Layout.emergencyDoor.X - hall.middle.X
+			local isOpen = x < 4.5 or (place.Z > 0 and math.abs(place.X - bay) < 4)
+			assert(isOpen, `{label} through the north or south wall at {point}`)
+		end
+	end
+
 	test("patients walk through doors, never through walls, also when called back halfway", function()
 		-- Rooms have walls at the corridor side with a door in the middle, and side walls.
 		local half = Layout.room / 2
@@ -709,6 +723,9 @@ return function(test, equal)
 				for index = 1, #route.points - 1 do
 					local a, b = route.points[index], route.points[index + 1]
 					assert(not crossesWall(a, b), `{a} to {b}`)
+					for part = 0, 1, 0.005 do
+						checkAtrium(a:Lerp(b, part), `{a} to {b}`)
+					end
 				end
 				-- Sent over as text, it is still the same route.
 				local points = PatientRoutes.decode(PatientRoutes.encode(route.points))
@@ -735,18 +752,36 @@ return function(test, equal)
 		end
 	end)
 
+	test("no walk in the hospital takes long", function()
+		local function door(index)
+			return ClinicLayout.room(index) * Vector3.new(0, 0, -Layout.room.Z / 2 + 1)
+		end
+		local longest = 0
+		for a in Choices.rooms do
+			for b in Choices.rooms do
+				longest = math.max(longest, WayPath.length(WayPath.find(door(a), door(b))))
+			end
+		end
+		assert(longest / 16 < 11, `{longest / 16} seconds from door to door`)
+	end)
+
 	test("the glowing path goes through the doors, never through a wall", function()
 		local frames = {}
 		for index = 1, 8 do
-			table.insert(frames, Layout.roomFrame(index, false))
+			table.insert(frames, Layout.stationRoom(index))
+		end
+		for index in Choices.rooms do
 			table.insert(frames, ClinicLayout.room(index))
 		end
 		local half = Layout.room / 2
 		local places = {
-			Vector3.new(-30, 0, 4),
-			Vector3.new(-17, 0, -6),
-			Vector3.new(30, 0, 3),
-			Vector3.new(-60, 0, -3),
+			Vector3.new(-32, 0, 12), -- in the atrium
+			Vector3.new(-50, 0, -6),
+			Vector3.new(-10, 0, 15),
+			Vector3.new(30, 0, 3), -- in each corridor
+			Vector3.new(-100, 0, -3),
+			Vector3.new(-30, 0, -50),
+			Vector3.new(-18, 0, 38), -- in the emergency bay
 		}
 		for _, frame in frames do
 			table.insert(places, (frame * CFrame.new(8, 3, 9)).Position)
@@ -760,6 +795,7 @@ return function(test, equal)
 				assert((WayPath.at(way, length).Position - way[#way]).Magnitude < 0.01, "ends at the goal")
 				for step = 0, math.floor(length * 2) do
 					local point = WayPath.at(way, step / 2).Position
+					checkAtrium(point, `{from} to {to}`)
 					for _, frame in frames do
 						local inside = frame:PointToObjectSpace(point)
 						local x, z = math.abs(inside.X), math.abs(inside.Z)

@@ -66,6 +66,9 @@ AssetRegistry.props = {
 		texture = "rbxassetid://10673815954",
 	},
 	WaitingBench = { size = Vector3.new(9, 3.4, 2.4), solid = true },
+	ReceptionDesk = { size = Vector3.new(16, 3.8, 4.4), solid = true },
+	Ambulance = { size = Vector3.new(8, 9, 19), solid = true },
+	Stretcher = { size = Vector3.new(3.6, 4, 7.6), solid = true },
 } :: { [string]: Prop }
 
 return AssetRegistry

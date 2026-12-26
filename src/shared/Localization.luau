@@ -4,7 +4,7 @@
 local Types = require(script.Parent.Types)
 
 local strings: { [string]: Types.Text } = {
-	appTitle = { ID = "RS OSCE Sim", EN = "OSCE Sim Hospital" },
+	appTitle = { ID = "RS Simulasi Medis", EN = "RS Simulasi Medis" },
 	appSubtitle = {
 		ID = "Latihan ujian keterampilan klinis",
 		EN = "Clinical skills exam practice",
@@ -290,6 +290,8 @@ local strings: { [string]: Types.Text } = {
 	stage_Team = { ID = "Tim", EN = "Team" },
 	goalTeam = { ID = "Bagianmu selesai. Tim masih melepas APD", EN = "You are done. Your team is finishing" },
 	promptClaim = { ID = "Pakai ruang ini", EN = "Claim this room" },
+	promptShop = { ID = "Belanja", EN = "Shop" },
+	roomShop = { ID = "Dekorasi ruang", EN = "Room decorations" },
 	promptDecorate = { ID = "Hias ruangku", EN = "Decorate my room" },
 	role_Doctor = { ID = "Dokter", EN = "Doctor" },
 	role_Nurse = { ID = "Perawat", EN = "Nurse" },

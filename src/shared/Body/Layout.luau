@@ -11,20 +11,38 @@ local Layout = {}
 
 Layout.room = Vector3.new(26, 12, 24)
 Layout.doorWidth = 6
-Layout.corridor = 7 -- half the width of the corridor
-Layout.reception = Vector2.new(38, 17) -- length of the hall, and half its width
 
--- The OSCE rooms lie on one side of reception, and the rooms for shifts on the other.
--- Odd rooms are on one side of the corridor and even rooms on the other. The frame's -Z
--- points to the corridor.
-function Layout.roomFrame(index: number, forShifts: boolean): CFrame
-	local along = ((index - 1) // 2) * Layout.room.X + Layout.room.X / 2
-	local x = if forShifts then -Layout.reception.X - along else along
-	local z = Layout.corridor + Layout.room.Z / 2
-	if index % 2 == 1 then
-		return CFrame.new(x, 0, -z) * CFrame.Angles(0, math.pi, 0)
-	end
-	return CFrame.new(x, 0, z)
+-- The atrium in the middle of the hospital. Everything leads off it.
+Layout.hall = { middle = Vector3.new(-32, 0, 0), half = Vector2.new(32, 20), height = 19 }
+-- The doors to the emergency bay and to the outside, in the south wall of the atrium.
+Layout.emergencyDoor = Vector3.new(-13, 0, 20)
+Layout.entranceDoor = Vector3.new(-32, 0, 20)
+-- The emergency bay reaches from the atrium to its own doors.
+Layout.emergency = { middle = Vector3.new(-13, 0, 32), half = Vector2.new(13, 12) }
+
+-- A corridor with rooms on both sides. Its frame stands where it leaves the atrium, with
+-- X along the corridor.
+export type Wing = { frame: CFrame, half: number, columns: number }
+Layout.wings = {
+	Osce = { frame = CFrame.new(), half = 7, columns = 4 },
+	Poli = { frame = facing(-64, 0, 0, 180), half = 7, columns = 3 },
+	Diagnostics = { frame = facing(-32, 0, -20, 90), half = 5, columns = 2 },
+} :: { [string]: Wing }
+
+function Layout.wingLength(wing: Wing): number
+	return wing.columns * Layout.room.X
+end
+
+-- The rooms are numbered from the atrium. `side` is 1 or -1, to the corridor's Z and
+-- away from it. The room's -Z points to the corridor.
+function Layout.wingRoom(wing: Wing, column: number, side: number): CFrame
+	local along, across = (column - 0.5) * Layout.room.X, side * (wing.half + Layout.room.Z / 2)
+	return wing.frame * facing(along, 0, across, if side < 0 then 180 else 0)
+end
+
+-- The room of an OSCE station: odd ones to the north and even ones to the south.
+function Layout.stationRoom(index: number): CFrame
+	return Layout.wingRoom(Layout.wings.Osce, (index + 1) // 2, if index % 2 == 1 then -1 else 1)
 end
 
 Layout.bed = CFrame.new(-6, 0, 4)

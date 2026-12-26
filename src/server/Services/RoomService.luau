@@ -50,7 +50,7 @@ local function dress(id: string)
 	plate:ClearAllChildren()
 	Build.sign(
 		plate,
-		if owner then { owner.DisplayName } else { "Ruang kosong", "Free room" },
+		if owner then { `dr. {owner.DisplayName}` } else { "Ruang kosong", "Free room" },
 		Build.colors.paper
 	)
 	local old = model:FindFirstChild("Decorations")

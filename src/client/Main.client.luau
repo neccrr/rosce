@@ -88,6 +88,12 @@ local function updatePrompts()
 			then { action = Locale.get("promptReception"), object = Locale.get("receptionist") }
 			else nil
 	)
+	prompt(
+		"Hall:Shop",
+		if free and not destination
+			then { action = Locale.get("promptShop"), object = Locale.get("roomShop") }
+			else nil
+	)
 	for _, entry in stationList() do
 		local id = entry.id
 		local running = playing == id
@@ -557,6 +563,8 @@ local function onPlace(station: string?, place: string)
 	if place == "Reception" then
 		screen = "menu"
 		render()
+	elseif place == "Shop" then
+		PanelController.open("room")
 	elseif not station then
 		return
 	elseif place == "Examiner" then

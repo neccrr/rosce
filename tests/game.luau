@@ -209,9 +209,9 @@ return function(test, equal)
 	test("the entrance slides open for a player, and the clocks tell the time", function()
 		local door = building.EntranceRight
 		local closed = door.CFrame.Position.X
-		walkTo(harness.roblox.CFrame.new(-19.5, 3, 13))
+		walkTo(harness.roblox.CFrame.new(-32, 3, 13))
 		harness.settle(0.5)
-		equal(door.CFrame.Position.X - closed, 4.5)
+		assert(math.abs(door.CFrame.Position.X - closed - 5.4) < 0.01, "slides aside")
 		walkTo(harness.roblox.CFrame.new(0, 3, 0))
 		harness.settle(0.5)
 		equal(door.CFrame.Position.X, closed)

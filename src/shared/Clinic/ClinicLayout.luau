@@ -24,24 +24,45 @@ ClinicLayout.scannerTop = 2.7
 ClinicLayout.glucose = CFrame.new(-9, 0, 4.6)
 ClinicLayout.glucoseChair = CFrame.new(-9, 0, 7.4)
 
--- The frame of a room by its place in Choices.rooms.
-function ClinicLayout.room(index: number): CFrame
-	return Layout.roomFrame(index, true)
+-- Where each room is, in the order of Choices.rooms.
+export type Place = { wing: string, column: number, side: number }
+local PLACES: { Place } = {
+	{ wing = "Poli", column = 1, side = 1 },
+	{ wing = "Poli", column = 1, side = -1 },
+	{ wing = "Poli", column = 2, side = 1 },
+	{ wing = "Poli", column = 2, side = -1 },
+	{ wing = "Poli", column = 3, side = 1 },
+	{ wing = "Poli", column = 3, side = -1 },
+	{ wing = "Diagnostics", column = 1, side = -1 }, -- Radiology
+	{ wing = "Diagnostics", column = 2, side = -1 }, -- Lab
+	{ wing = "Diagnostics", column = 1, side = 1 }, -- Vitals
+	{ wing = "Diagnostics", column = 2, side = 1 }, -- Decon
+}
+
+function ClinicLayout.place(index: number): Place
+	return PLACES[index]
 end
 
--- The seats on the two benches in reception.
-local BENCHES = { CFrame.new(-26, 0, 14), CFrame.new(-13, 0, 14) }
+function ClinicLayout.room(index: number): CFrame
+	local place = PLACES[index]
+	return Layout.wingRoom(Layout.wings[place.wing], place.column, place.side)
+end
+
+-- The two benches in the atrium for patients, and the seats on them.
+ClinicLayout.benches = { CFrame.new(-56, 0, 11), CFrame.new(-45, 0, 11) }
+ClinicLayout.benchLength = 9
 local SEATS = { 1.1, -1.1, 3.3, -3.3 }
 ClinicLayout.seats = {} :: { CFrame }
-for _, bench in BENCHES do
+for _, bench in ClinicLayout.benches do
 	for _, x in SEATS do
 		table.insert(ClinicLayout.seats, bench * CFrame.new(x, 1.45, -0.1))
 	end
 end
--- The middle of the sliding doors, and where patients appear, on the path outside.
-ClinicLayout.entranceDoor = Vector3.new(-19.5, 0, Layout.reception.Y)
-ClinicLayout.entrance = Vector3.new(-19.5, 0, 25)
-ClinicLayout.foyer = Vector3.new(-19.5, 0, 9.8)
+-- Where patients stand when all seats are taken: a row in front of the benches.
+ClinicLayout.queue = CFrame.new(-60, 0, 6)
+-- Where patients appear, on the path outside, and where they turn inside.
+ClinicLayout.entrance = Layout.entranceDoor + Vector3.new(0, 0, 7)
+ClinicLayout.foyer = Layout.entranceDoor - Vector3.new(0, 0, 7)
 
 export type Spot = { shape: string, frame: CFrame, way: { Vector3 } }
 

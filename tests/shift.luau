@@ -67,7 +67,7 @@ return function(test, equal)
 	end
 	local function walkTo(place)
 		local frame = if place == "Reception"
-			then harness.roblox.CFrame.new(-20, 3, 0)
+			then harness.roblox.CFrame.new(-32, 3, 0)
 			else room(place):GetAttribute("Frame")
 		character.HumanoidRootPart.CFrame = frame
 		-- By then the patient has walked there too.
@@ -483,7 +483,7 @@ return function(test, equal)
 		equal(received.TeamList, nil)
 
 		-- The friend calls the patient; the action needs them to be in reception.
-		friend.Character.HumanoidRootPart.CFrame = harness.roblox.CFrame.new(-20, 3, 0)
+		friend.Character.HumanoidRootPart.CFrame = harness.roblox.CFrame.new(-32, 3, 0)
 		act("ClinicAction", { type = "Call" })
 		equal(snapshot().patient.called, true)
 		if not snapshot().patient.airborne then
@@ -508,7 +508,7 @@ return function(test, equal)
 			end
 		end
 		assert(mine, "claimed by starting a shift")
-		equal(mine.Furniture.OwnerPlate.SurfaceGui.TextLabel.Text, "Tester")
+		equal(mine.Furniture.OwnerPlate.SurfaceGui.TextLabel.Text, "dr. Tester")
 		local coins = received.ClinicProfile[1].coins
 		press("open_room", "OsceGui")
 		press("slot_desk", "Panels")
@@ -524,6 +524,22 @@ return function(test, equal)
 		equal(received.ClinicProfile[1].room.corner, nil)
 		press("CloseWindow", "Panels")
 
+		-- The building shows it: the light over the door, the queue and the top doctors.
+		harness.settle(1.2)
+		local colors = server.require(harness.Shared.Body.Build).colors
+		equal(mine.StatusLight.Color, colors.used)
+		local function boardShows(board, text)
+			for _, label in building[board].SurfaceGui:GetChildren() do
+				if string.find(label.Text, text, 1, true) then
+					return true
+				end
+			end
+			return false
+		end
+		assert(boardShows("QueueBoard", "Poli 1: dipakai"), "the queue board")
+		assert(boardShows("QueueBoard", "Poli 6: kosong"), "a free room on the queue board")
+		assert(boardShows("FameBoard", "1. dr. Tester"), "the wall of top doctors")
+
 		-- Another player cannot take it, and gets another one.
 		local other, act = harness.guest(78, "Budi")
 		for _, id in ClinicConfig.consultRooms do
@@ -532,12 +548,12 @@ return function(test, equal)
 			end
 		end
 		equal(mine:GetAttribute("Owner"), USER)
-		act("RoomClaim", "Consult8")
-		equal(room("Consult8"):GetAttribute("Owner"), 78)
+		act("RoomClaim", "Consult6")
+		equal(room("Consult6"):GetAttribute("Owner"), 78)
 		act("RoomDecorate", "corner", "corner_fish")
 		equal(harness.inbox[other].Notice[1].EN, "You do not have enough coins.")
 		harness.part(other)
-		equal(room("Consult8"):GetAttribute("Owner"), nil)
+		equal(room("Consult6"):GetAttribute("Owner"), nil)
 	end)
 
 	test("on a phone every button is large enough for a finger", function()

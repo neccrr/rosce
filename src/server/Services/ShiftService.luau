@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage.Shared
 local Services = script.Parent
 local ClinicConfig = require(Shared.Clinic.ClinicConfig)
 local GearService = require(Services.GearService)
+local LobbyService = require(Services.LobbyService)
 local PartyService = require(Services.PartyService)
 local PatientService = require(Services.PatientService)
 local ProfileService = require(Services.ProfileService)
@@ -29,9 +30,12 @@ type Run = {
 	players: { [number]: Player },
 	paid: { [number]: Paid }, -- what each member has received so far
 	patient: string?, -- the one walking around for this shift
+	name: string?, -- of that patient
+	isWaiting: boolean, -- the patient has not been called yet
 }
 
 local TICK_SECONDS = 0.25
+local LOBBY_TICKS = 4 -- the boards change once a second at most
 local ARRIVAL_MARGIN = 0.75 -- seconds; the player's screen may be slightly ahead
 
 local openAll = ClinicConfig.openAllInStudio and RunService:IsStudio()
@@ -131,14 +135,17 @@ end
 
 -- The patient of this shift comes in, goes where the shift says, and walks out at the end.
 local function movePatient(run: Run)
-	local patient = if #run.machine.members > 0
-		then ShiftMachine.snapshot(run.machine, run.machine.members[1]).patient
+	local snapshot = if #run.machine.members > 0
+		then ShiftMachine.snapshot(run.machine, run.machine.members[1])
 		else nil
+	local patient = if snapshot then snapshot.patient else nil
 	local before = run.patient
 	if before and (not patient or patient.id ~= before) then
 		PatientService.discharge(before, now())
 	end
 	run.patient = if patient then patient.id else nil
+	run.name = if patient then patient.name else nil
+	run.isWaiting = snapshot ~= nil and snapshot.stage == "Registration"
 	if patient then
 		PatientService.sync(patient, now())
 	end
@@ -207,11 +214,26 @@ function ShiftService.isActive(player: Player): boolean
 	return runs[player.UserId] ~= nil
 end
 
+-- The boards in the atrium and the lights over the exam rooms.
+local function showLobby()
+	local seen: { LobbyService.Visit } = {}
+	eachRun(function(run)
+		if run.patient then
+			table.insert(
+				seen,
+				{ room = run.machine.room, patient = run.name or "", isWaiting = run.isWaiting }
+			)
+		end
+	end)
+	LobbyService.show(seen)
+end
+
 -- `isBusy` tells whether the player is at an OSCE station.
 function ShiftService.start(isBusy: (Player) -> boolean)
 	ProfileService.start()
 	PatientService.start()
 	RoomService.start()
+	LobbyService.start()
 
 	local function listen(name: string, callback: (Player, ...any) -> ())
 		Remotes.get(name).OnServerEvent:Connect(function(player, ...)
@@ -250,7 +272,7 @@ function ShiftService.start(isBusy: (Player) -> boolean)
 		local room = RoomService.assign(player) or quietestRoom()
 		local machine =
 			ShiftMachine.new(shift, room, generator, now(), departments, player.UserId, `shift{shiftCount}`)
-		local run: Run = { machine = machine, players = {}, paid = {}, patient = nil }
+		local run: Run = { machine = machine, players = {}, paid = {}, patient = nil, isWaiting = false }
 		PartyService.forget(player)
 		enter(run, player)
 		update(run)
@@ -372,6 +394,7 @@ function ShiftService.start(isBusy: (Player) -> boolean)
 	end)
 
 	task.spawn(function()
+		local ticks = 0
 		while true do
 			task.wait(TICK_SECONDS)
 			eachRun(function(run)
@@ -380,6 +403,10 @@ function ShiftService.start(isBusy: (Player) -> boolean)
 				end
 			end)
 			PatientService.tick(now())
+			ticks += 1
+			if ticks % LOBBY_TICKS == 0 then
+				showLobby()
+			end
 		end
 	end)
 end

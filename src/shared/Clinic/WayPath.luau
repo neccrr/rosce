@@ -4,62 +4,97 @@
 
 local Layout = require(script.Parent.Parent.Body.Layout)
 
-local CORRIDOR = Layout.corridor
-local HALL = Layout.reception.X -- reception lies between x = -HALL and x = 0
-local IN, OUT = 2.6, 2.6 -- how far inside and outside a door the path turns
+local HALL = Layout.hall
+local INSIDE = 2.6 -- how far inside a door the path turns
 local TURN = 3 -- studs cut from each corner to round it
-local LANE = 4.4 -- the path stays this close to the middle of the corridor
+local LANE = 4.4 -- this close to the middle of the atrium the path needs no extra turn
 
 local WayPath = {}
 
-local function inHall(point: Vector3): boolean
-	return point.X > -HALL and point.X < 0
-end
+-- The way from a place to the atrium. `steps` lie in the wing, and `approach` is where
+-- the way meets the walk through the middle of the atrium.
+type Way = { area: string, room: string, steps: { Vector3 }, approach: Vector3? }
 
--- The middle of the room that a point is in, or nil outside the rooms.
-local function roomX(point: Vector3): number?
-	if inHall(point) or math.abs(point.Z) <= CORRIDOR then
-		return nil
-	end
-	local width = Layout.room.X
-	if point.X >= 0 then
-		return (point.X // width) * width + width / 2
-	end
-	return -HALL - (((-HALL - point.X) // width) * width + width / 2)
-end
-
--- The turns on the way from a place out into the corridor.
-local function wayOut(from: Vector3, to: Vector3): { Vector3 }
-	local x = roomX(from)
-	if x then
-		local side = math.sign(from.Z)
+local function wayOut(from: Vector3): Way
+	local width, depth = Layout.room.X, Layout.room.Z
+	for name, wing in Layout.wings do
+		local place = wing.frame:PointToObjectSpace(from)
+		local across = math.abs(place.Z)
+		if place.X < 0 or place.X > Layout.wingLength(wing) or across > wing.half + depth then
+			continue
+		end
+		local mouth = wing.frame.Position
+		local approach = Vector3.new(mouth.X, 0, 0)
+		if across <= wing.half then
+			return { area = name, room = "", steps = {}, approach = approach }
+		end
+		local column = math.min(place.X // width, wing.columns - 1)
+		local along, side = (column + 0.5) * width, math.sign(place.Z)
 		return {
-			Vector3.new(x, 0, side * (CORRIDOR + IN)),
-			Vector3.new(x, 0, side * (CORRIDOR - OUT)),
+			area = name,
+			room = `{column}:{side}`,
+			steps = {
+				wing.frame * Vector3.new(along, 0, side * (wing.half + INSIDE)),
+				wing.frame * Vector3.new(along, 0, 0),
+			},
+			approach = approach,
 		}
-	elseif inHall(from) and not inHall(to) then
-		local mouth = if to.X >= 0 then 0 else -HALL
-		return { Vector3.new(mouth, 0, math.clamp(from.Z, -LANE, LANE)) }
 	end
-	return {}
+	local door = Layout.emergencyDoor
+	local bay = from - Layout.emergency.middle
+	if math.abs(bay.X) <= Layout.emergency.half.X and bay.Z > -Layout.emergency.half.Y then
+		return {
+			area = "Emergency",
+			room = "",
+			steps = { door + Vector3.new(0, 0, INSIDE) },
+			approach = Vector3.new(door.X, 0, 0),
+		}
+	end
+	return {
+		area = "Hall",
+		room = "",
+		steps = {},
+		approach = if math.abs(from.Z) > LANE and math.abs(from.X - HALL.middle.X) > LANE
+			then Vector3.new(from.X, 0, 0)
+			else nil,
+	}
 end
 
 -- The points on the floor, corners rounded.
 function WayPath.find(from: Vector3, to: Vector3): { Vector3 }
 	local start, finish = Vector3.new(from.X, 0, from.Z), Vector3.new(to.X, 0, to.Z)
+	local out, back = wayOut(start), wayOut(finish)
 	local points = { start }
-	local room = roomX(start)
-	local isSameRoom = room ~= nil and room == roomX(finish) and start.Z * finish.Z > 0
-	if not isSameRoom then
-		for _, point in wayOut(start, finish) do
-			table.insert(points, point)
+	local function add(point: Vector3?)
+		if not point then
+			return
 		end
-		local last = wayOut(finish, start)
-		for index = #last, 1, -1 do
-			table.insert(points, last[index])
+		-- A point on the straight line to the next one is no turn.
+		local last, before = points[#points], points[#points - 1]
+		if (point - last).Magnitude < 0.1 then
+			return
+		elseif before and (last - before).Unit:Dot((point - last).Unit) > 0.9999 then
+			points[#points] = point
+			return
+		end
+		table.insert(points, point)
+	end
+	if out.area ~= back.area or out.room ~= back.room then
+		for _, point in out.steps do
+			add(point)
+		end
+		if out.area ~= back.area then
+			add(out.approach)
+			add(back.approach)
+		end
+		for index = #back.steps, 1, -1 do
+			add(back.steps[index])
 		end
 	end
-	table.insert(points, finish)
+	add(finish)
+	if #points == 1 then
+		table.insert(points, finish)
+	end
 
 	local smooth = { start }
 	for index = 2, #points - 1 do

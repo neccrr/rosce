@@ -8,12 +8,12 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local AudioController = require(script.Parent.AudioController)
-local ClinicLayout = require(ReplicatedStorage.Shared.Clinic.ClinicLayout)
+local Layout = require(ReplicatedStorage.Shared.Body.Layout)
 local RoomController = require(script.Parent.RoomController)
 
 local CHECK_SECONDS = 0.2
 local OPEN_DISTANCE = 9
-local SLIDE = 4.5
+local SLIDE = 5.4
 local CHIME_FROM, CHIME_TO = 100, 200 -- seconds between chimes
 local MOTION = TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
 
@@ -27,7 +27,7 @@ local function isNear(model: Instance?): boolean
 	if not root or not root:IsA("BasePart") then
 		return false
 	end
-	local away = root.CFrame.Position - ClinicLayout.entranceDoor
+	local away = root.CFrame.Position - Layout.entranceDoor
 	return Vector3.new(away.X, 0, away.Z).Magnitude < OPEN_DISTANCE
 end
 

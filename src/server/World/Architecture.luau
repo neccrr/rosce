@@ -58,17 +58,26 @@ local function block(parent: Instance, frame: CFrame, x: number, width: number, 
 end
 
 -- A wall along the frame's X axis, with openings from left to right and a cornice on top.
-function Architecture.wall(parent: Instance, frame: CFrame, length: number, holes: { Hole }?)
+-- `bottom` and `top` are for the upper walls of the atrium.
+function Architecture.wall(
+	parent: Instance,
+	frame: CFrame,
+	length: number,
+	holes: { Hole }?,
+	bottom: number?,
+	top: number?
+)
+	local low, high = bottom or 0, top or HEIGHT
 	local from = -length / 2
 	for _, hole in holes or {} do
 		local left, right = hole.x - hole.width / 2, hole.x + hole.width / 2
-		block(parent, frame, (from + left) / 2, left - from, 0, HEIGHT)
-		block(parent, frame, hole.x, hole.width, 0, hole.bottom)
-		block(parent, frame, hole.x, hole.width, hole.top, HEIGHT)
+		block(parent, frame, (from + left) / 2, left - from, low, high)
+		block(parent, frame, hole.x, hole.width, low, hole.bottom)
+		block(parent, frame, hole.x, hole.width, hole.top, high)
 		from = right
 	end
-	block(parent, frame, (from + length / 2) / 2, length / 2 - from, 0, HEIGHT)
-	local cornice = frame * at(0, HEIGHT - 0.16, 0)
+	block(parent, frame, (from + length / 2) / 2, length / 2 - from, low, high)
+	local cornice = frame * at(0, high - 0.16, 0)
 	Build.part(parent, "Cornice", v(length, 0.32, WALL + 0.24), cornice, colors.paper, DECOR)
 end
 
@@ -81,36 +90,40 @@ function Architecture.pilaster(parent: Instance, frame: CFrame, height: number)
 	piece("PilasterFoot", v(1.3, 0.7, WALL + 0.66), 0.35, colors.steel)
 end
 
--- Fills a wide opening with panes between thin metal bars. A frosted band at the height of
+-- Fills a wide opening with panes between thin metal bars. With `frostedTop`, a frosted band at the height of
 -- a patient on the couch keeps them private, and the clear glass above it shows who is
 -- in the room.
-function Architecture.glazing(parent: Instance, wall: CFrame, hole: Hole, frostedTop: number)
+function Architecture.glazing(parent: Instance, wall: CFrame, hole: Hole, frostedTop: number?)
 	local function pane(name: string, bottom: number, top: number, transparency: number)
 		local place = wall * at(hole.x, (bottom + top) / 2, 0)
 		local glass = Build.part(parent, name, v(hole.width, top - bottom, 0.12), place, colors.glass)
 		glass.Transparency = transparency
 		glass.CastShadow = false
 	end
-	pane("FrostedGlass", hole.bottom, frostedTop, 0.25)
-	pane("ClearGlass", frostedTop, hole.top, 0.8)
+	local bars = { hole.bottom, hole.top }
+	if frostedTop then
+		pane("FrostedGlass", hole.bottom, frostedTop, 0.25)
+		table.insert(bars, frostedTop)
+	end
+	pane("ClearGlass", frostedTop or hole.bottom, hole.top, 0.8)
 	local high = hole.top - hole.bottom
-	local count = math.max(1, math.round(hole.width / 3))
+	local count = math.max(1, math.round(hole.width / 4))
 	for index = 0, count do
 		local bar = wall * at(hole.x + (index / count - 0.5) * hole.width, hole.bottom + high / 2, 0)
 		Build.part(parent, "Mullion", v(0.16, high, 0.3), bar, colors.steel, DECOR)
 	end
-	for _, y in { hole.bottom, frostedTop, hole.top } do
+	for _, y in bars do
 		local bar = wall * at(hole.x, y, 0)
 		Build.part(parent, "Mullion", v(hole.width + 0.16, 0.16, 0.34), bar, colors.steel, DECOR)
 	end
 end
 
 -- A lowered edge along a ceiling, with a thin line of light on its inner side.
-function Architecture.soffit(parent: Instance, frame: CFrame, length: number, light: Color3)
+function Architecture.soffit(parent: Instance, frame: CFrame, length: number, light: Color3, height: number)
 	local drop, wide = 0.7, 1.6
-	local place = frame * at(0, HEIGHT - drop / 2, -wide / 2)
+	local place = frame * at(0, height - drop / 2, -wide / 2)
 	Build.part(parent, "Soffit", v(length, drop, wide), place, colors.paper, DECOR)
-	glow(parent, "Cove", v(length, 0.1, 0.08), frame * at(0, HEIGHT - 0.2, -wide - 0.05), light)
+	glow(parent, "Cove", v(length, 0.1, 0.08), frame * at(0, height - 0.2, -wide - 0.05), light)
 end
 
 -- Oak slats over a wall: one panel, because the slats are in its picture.
@@ -185,11 +198,18 @@ function Architecture.doorway(parent: Instance, frame: CFrame, width: number, ac
 	Build.part(parent, "Doorway", v(width, 0.06, 2.4), frame * at(0, 0.03, 0), accent, DECOR)
 end
 
-function Architecture.ceilingLight(parent: Instance, frame: CFrame, zone: string, shadows: boolean?)
-	local tray = frame * at(0, HEIGHT - 0.08, 0)
+function Architecture.ceilingLight(
+	parent: Instance,
+	frame: CFrame,
+	zone: string,
+	shadows: boolean?,
+	height: number?
+)
+	local ceiling = height or HEIGHT
+	local tray = frame * at(0, ceiling - 0.08, 0)
 	Build.part(parent, "LightTray", v(4.5, 0.16, 2.5), tray, colors.steel, DECOR)
 	local settings = LightingRig.zones[zone]
-	local panel = glow(parent, "CeilingLight", v(4, 0.1, 2), frame * at(0, HEIGHT - 0.2, 0), settings.color)
+	local panel = glow(parent, "CeilingLight", v(4, 0.1, 2), frame * at(0, ceiling - 0.2, 0), settings.color)
 	LightingRig.lamp(panel, settings, shadows)
 end
 
@@ -238,27 +258,22 @@ end
 
 -- A trunk that leans a little, and a crown of long leaves that bend down.
 local function builtPalm(parent: Model, frame: CFrame)
-	local top = at(0, 0, 0)
-	for index = 0, 4 do
-		local lean = frame * at(index * index * 0.09, 1.2 + index * 2.4, 0)
-		local wide = 1 - index * 0.1
-		Build.column(
-			parent,
-			"Trunk",
-			wide,
-			2.6,
-			lean * CFrame.Angles(0, 0, math.rad(-index * 3)),
-			colors.bark
-		)
-		top = lean
+	local top = frame
+	for index = 0, 2 do
+		top = frame * at(index * index * 0.25, 2 + index * 3.9, 0) * CFrame.Angles(0, 0, math.rad(-index * 5))
+		Build.column(parent, "Trunk", 1 - index * 0.15, 4.2, top, colors.bark)
 	end
-	for index = 1, 8 do
-		local turn = top * at(0, 1.2, 0) * CFrame.Angles(0, math.rad(index * 45), 0)
-		local inner = turn * CFrame.Angles(math.rad(18), 0, 0) * at(0, 0, -1.5)
-		local outer = inner * at(0, 0, -1.5) * CFrame.Angles(math.rad(-46), 0, 0) * at(0, 0, -1.5)
-		Build.part(parent, "Leaf", v(1.1, 0.12, 3.2), inner, colors.leaf, DECOR)
-		Build.part(parent, "Leaf", v(0.8, 0.12, 3.2), outer, colors.leaf, DECOR)
+	for index = 1, 6 do
+		local turn = top * at(0, 2, 0) * CFrame.Angles(0, math.rad(index * 60), 0)
+		local inner = turn * CFrame.Angles(math.rad(18), 0, 0) * at(0, 0, -1.6)
+		local outer = inner * at(0, 0, -1.6) * CFrame.Angles(math.rad(-46), 0, 0) * at(0, 0, -1.6)
+		Build.part(parent, "Leaf", v(1.4, 0.12, 3.4), inner, colors.leaf, DECOR)
+		Build.part(parent, "Leaf", v(1, 0.12, 3.4), outer, colors.leaf, DECOR)
 	end
+end
+
+function Architecture.palm(parent: Instance, x: number, z: number, turn: number)
+	AssetLoader.place(parent, "PalmTree", at(x, -0.45, z) * CFrame.Angles(0, math.rad(turn), 0), builtPalm)
 end
 
 -- Seats side by side on a metal beam, with arm rests at the ends.
@@ -319,44 +334,35 @@ function Architecture.clock(parent: Instance, frame: CFrame)
 	Build.sign(face, { "10:45" }, colors.screen)
 end
 
--- Grass, a path to the entrance, hedges and trees, seen through the windows.
-function Architecture.garden(parent: Instance, frame: CFrame, size: Vector2, door: Vector3)
-	Build.part(parent, "Lawn", v(size.X, 1, size.Y), frame * at(0, -0.95, 0), colors.lawn)
-	local path = at(door.X, -0.5, door.Z + 21)
-	Build.part(parent, "Path", v(11, 1, 42), path, colors.stone)
-	local function tree(x: number, z: number, scale: number)
-		local foot = frame * at(x, -0.45, z)
-		if scale == 1 then
-			AssetLoader.place(parent, "PalmTree", foot, builtPalm)
-			return
-		end
-		Build.column(parent, "Trunk", 0.9 * scale, 6 * scale, foot * at(0, 3 * scale, 0), colors.bark)
-		for _, offset in { v(0, 7.4, 0), v(1.7, 6.2, 0.6), v(-1.5, 6.4, -0.7) } do
-			Build.part(
-				parent,
-				"Crown",
-				Vector3.one * 4.6 * scale,
-				foot * at(offset * scale),
-				colors.leaf,
-				{ shape = Enum.PartType.Ball, collide = false }
-			)
-		end
-	end
-	local half = size / 2
-	for index = 0, math.floor(size.X / 26) - 1 do
-		local x = -half.X + 13 + index * 26
-		local scale = 1 + (index % 3) * 0.18
-		for _, side in { 1, -1 } do
-			-- None stands in the way to the entrance.
-			if side == -1 or math.abs(frame.X + x - door.X) > 9 then
-				tree(x + side * 4, side * (half.Y - 9), scale)
-			end
-		end
-	end
+-- The frame around a wide opening out of the atrium, in the colour of what lies behind it.
+function Architecture.portal(parent: Instance, frame: CFrame, hole: Hole, color: Color3, lines: { string })
+	local depth = WALL + 0.5
 	for _, side in { 1, -1 } do
-		local edge = frame * at(0, 1, side * (half.Y - 2))
-		Build.part(parent, "Hedge", v(size.X, 3.4, 2), edge, colors.leaf, DECOR)
+		local x = hole.x + side * (hole.width / 2 + 0.3)
+		Build.part(
+			parent,
+			"PortalPost",
+			v(0.8, hole.top, depth),
+			frame * at(x, hole.top / 2, 0),
+			colors.wood,
+			DECOR
+		)
 	end
+	local beam = frame * at(hole.x, hole.top + 0.35, 0)
+	Build.part(parent, "PortalBeam", v(hole.width + 1.4, 0.8, depth), beam, colors.wood, DECOR)
+	glow(parent, "PortalGlow", v(hole.width, 0.1, 0.1), frame * at(hole.x, hole.top - 0.1, -depth / 2), color)
+	Build.part(parent, "Threshold", v(hole.width, 0.06, 1.6), frame * at(hole.x, 0.035, 0), color, DECOR)
+	local sign = frame * at(hole.x, hole.top + 1.85, -WALL / 2 - 0.14)
+	local plate = Build.part(parent, "PortalSign", v(math.max(hole.width, 11), 2, 0.2), sign, color, DECOR)
+	Build.sign(plate, lines, Build.ink(color))
+end
+
+-- The hospital's own cross, in teal on white. The red one is protected by law.
+function Architecture.cross(parent: Instance, frame: CFrame, size: number)
+	Build.part(parent, "CrossPlate", v(size, size, 0.2), frame, colors.paper, DECOR)
+	local face = frame * at(0, 0, -0.14)
+	glow(parent, "Cross", v(size * 0.72, size * 0.24, 0.1), face, colors.teal)
+	glow(parent, "Cross", v(size * 0.24, size * 0.72, 0.1), face, colors.teal)
 end
 
 return Architecture

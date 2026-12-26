@@ -580,19 +580,17 @@ return {
 		Gloves = { ID = "Sarung Tangan", EN = "Gloves" },
 	},
 
-	-- Hospital rooms used in shifts, in the order they are built.
+	-- Hospital rooms used in shifts, in the order they are built. ClinicLayout says where.
 	rooms = {
-		{ id = "Consult1", name = { ID = "Ruang Periksa 1", EN = "Exam Room 1" } },
-		{ id = "Decon", name = { ID = "Ruang APD & Dekontaminasi", EN = "PPE & Decontamination" } },
-		{ id = "Consult2", name = { ID = "Ruang Periksa 2", EN = "Exam Room 2" } },
-		{ id = "Vitals", name = { ID = "Tanda Vital, EKG & GDS", EN = "Vitals, ECG & Glucose" } },
+		{ id = "Consult1", name = { ID = "Poli 1", EN = "Exam Room 1" } },
+		{ id = "Consult2", name = { ID = "Poli 2", EN = "Exam Room 2" } },
+		{ id = "Consult3", name = { ID = "Poli 3", EN = "Exam Room 3" } },
+		{ id = "Consult4", name = { ID = "Poli 4", EN = "Exam Room 4" } },
+		{ id = "Consult5", name = { ID = "Poli 5", EN = "Exam Room 5" } },
+		{ id = "Consult6", name = { ID = "Poli 6", EN = "Exam Room 6" } },
 		{ id = "Radiology", name = { ID = "Radiologi", EN = "Radiology" } },
 		{ id = "Lab", name = { ID = "Laboratorium", EN = "Laboratory" } },
-		{ id = "Consult3", name = { ID = "Ruang Periksa 3", EN = "Exam Room 3" } },
-		{ id = "Consult4", name = { ID = "Ruang Periksa 4", EN = "Exam Room 4" } },
-		{ id = "Consult5", name = { ID = "Ruang Periksa 5", EN = "Exam Room 5" } },
-		{ id = "Consult6", name = { ID = "Ruang Periksa 6", EN = "Exam Room 6" } },
-		{ id = "Consult7", name = { ID = "Ruang Periksa 7", EN = "Exam Room 7" } },
-		{ id = "Consult8", name = { ID = "Ruang Periksa 8", EN = "Exam Room 8" } },
+		{ id = "Vitals", name = { ID = "Tanda Vital, EKG & GDS", EN = "Vitals, ECG & Glucose" } },
+		{ id = "Decon", name = { ID = "Ruang APD & Dekontaminasi", EN = "PPE & Decontamination" } },
 	},
 }
