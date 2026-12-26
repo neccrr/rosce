@@ -32,9 +32,10 @@ function PartyService.leave(player: Player)
 	askedAt[player.UserId] = nil
 end
 
--- Tells everyone which shifts can still be joined. A team's id is its doctor's.
-function PartyService.announce(teams: { Team })
-	for _, player in Players:GetPlayers() do
+-- Tells everyone, or only `newcomer`, which shifts can still be joined. A team's id is
+-- its doctor's.
+function PartyService.announce(teams: { Team }, newcomer: Player?)
+	for _, player in if newcomer then { newcomer } else Players:GetPlayers() do
 		Remotes.get("TeamList"):FireClient(player, teams)
 	end
 end

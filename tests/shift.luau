@@ -472,6 +472,12 @@ return function(test, equal)
 		assert(shows("Dokter · 2", "ShiftHud"), "team size")
 		equal(#harness.Workspace.ClinicPatients:GetChildren() >= 1, true)
 
+		-- Someone who has just arrived gets the list of teams, and nobody else does.
+		received.TeamList, inbox.TeamList = nil, nil
+		act("ClientReady")
+		assert(inbox.TeamList, "told")
+		equal(received.TeamList, nil)
+
 		-- The friend calls the patient; the action needs them to be in reception.
 		friend.Character.HumanoidRootPart.CFrame = harness.roblox.CFrame.new(-20, 3, 0)
 		act("ClinicAction", { type = "Call" })

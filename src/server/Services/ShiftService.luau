@@ -80,7 +80,7 @@ local function eachRun(use: (Run) -> ())
 	end
 end
 
-local function announceTeams()
+local function announceTeams(newcomer: Player?)
 	local teams: { PartyService.Team } = {}
 	eachRun(function(run)
 		local machine = run.machine
@@ -94,7 +94,7 @@ local function announceTeams()
 			})
 		end
 	end)
-	PartyService.announce(teams)
+	PartyService.announce(teams, newcomer)
 end
 
 -- Pays a member for what they earned since the last time.
@@ -231,7 +231,7 @@ function ShiftService.start(isBusy: (Player) -> boolean)
 
 	listen("ClientReady", function(player)
 		sendProfile(player)
-		announceTeams()
+		announceTeams(player)
 	end)
 	listen("ClinicStart", function(player, id, department)
 		local shift = ShiftMachine.shift(id)
