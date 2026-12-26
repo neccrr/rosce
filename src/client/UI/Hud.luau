@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Client = script.Parent.Parent
+local Icons = require(ReplicatedStorage.Shared.UI.Icons)
 local Locale = require(Client.Controllers.Locale)
 local Make = require(script.Parent.Make)
 local Theme = require(script.Parent.UITheme)
@@ -186,13 +187,13 @@ local function checkRow(view: View, step: Types.Step, isCurrent: boolean, order:
 	}, {
 		Make.corner(6),
 		Make.padding(6, 4),
-		Make.text(if complete then "✓" else "○", {
-			Size = UDim2.fromOffset(18, 18),
-			AutomaticSize = Enum.AutomaticSize.None,
-			Font = Theme.bold,
-			TextSize = Theme.small,
-			TextColor3 = if complete then Theme.goodText else Theme.muted,
-		}),
+		if complete
+			then Icons.new("check", 16, Theme.goodText, { Position = UDim2.fromOffset(0, 1) })
+			else Make.new("Frame", {
+				BackgroundTransparency = 1,
+				Position = UDim2.fromOffset(2, 3),
+				Size = UDim2.fromOffset(12, 12),
+			}, { Make.corner(Theme.pill), Make.stroke(Theme.muted) }),
 		Make.stack({ Position = UDim2.fromOffset(22, 0), Size = UDim2.new(1, -22, 0, 0) }, {
 			Make.list({ Padding = UDim.new(0, 2) }),
 			Make.text(label, {
@@ -225,8 +226,9 @@ local function checklistPanel(parent: Instance, view: View, actions: Actions)
 			done += 1
 		end
 	end
-	Make.button(
-		`{if view.checklistOpen then "▾" else "▸"} {Locale.get("checklist")} {done}/{#steps}`,
+	Make.iconButton(
+		if view.checklistOpen then "opened" else "closed",
+		`{Locale.get("checklist")} {done}/{#steps}`,
 		nil,
 		actions.toggleChecklist,
 		{

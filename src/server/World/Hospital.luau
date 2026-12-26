@@ -217,7 +217,7 @@ local function reception(root: Instance, titles: { Types.Text })
 			{
 				x = 0.5 - RECEPTION_LENGTH,
 				turn = -90,
-				lines = { "‹ Klinik Paru & TB", "Lung & TB clinic" },
+				lines = { "‹ Shift Rumah Sakit", "Hospital shifts" },
 			},
 		}
 	do

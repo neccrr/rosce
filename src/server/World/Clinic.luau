@@ -1,5 +1,5 @@
 --!strict
--- Furniture of the lung clinic, in room coordinates. "Place" spots get a "press E"
+-- Furniture of the hospital rooms used in shifts, in room coordinates. "Place" spots get a "press E"
 -- prompt on each client, and parts with "Item" or "Wash" can be clicked.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -46,10 +46,11 @@ local function consult()
 	kit.chair(desk * at(0, 0, -2.9) * CFrame.Angles(0, math.pi, 0), colors.dark)
 
 	-- An examination couch along the wall.
-	local couch = at(9.8, 0, 4)
+	local couch = ClinicLayout.couch
 	kit.solid("CouchBase", v(3, 1.6, 7), couch * at(0, 0.8, 0), colors.paper)
 	kit.solid("Couch", v(3.2, 0.5, 7.4), couch * at(0, 1.85, 0), colors.mattress)
 	kit.decor("Pillow", v(2.2, 0.3, 1.2), couch * at(0, 2.2, 2.8), colors.sheet)
+	kit.spot("Exam", couch * at(-1.9, 3.2, -1))
 	kit.solid("Cabinet", v(1.6, 5, 4), at(-11.8, 2.5, 6), colors.wood)
 	poster(at(3, 6.4, BACK_WALL), SKY, { "Tutup mulut saat batuk", "Cover your cough" })
 end
@@ -102,6 +103,20 @@ local function radiology()
 	local shield = kit.solid("LeadGlass", v(0.25, 7.4, 5), console * at(-2.6, 3.7, 0), colors.glass)
 	shield.Transparency = 0.45
 
+	-- The CT scanner: a ring around the table, with its opening towards the door.
+	local scanner = ClinicLayout.scanner
+	local top = ClinicLayout.scannerTop
+	kit.solid("ScannerBase", v(1.8, top - 0.5, 6), scanner * at(0, (top - 0.5) / 2, -0.4), colors.steel)
+	kit.solid("ScannerTable", v(2.3, 0.4, 7.6), scanner * at(0, top - 0.2, 0), colors.sheet)
+	local ring = scanner * at(0, top + 0.9, 2.7)
+	for index = 1, 12 do
+		local turn = CFrame.Angles(0, 0, math.rad(index * 30))
+		kit.decor("ScannerRing", v(1.9, 1.3, 1.7), ring * turn * at(0, 2.45, 0), colors.paper)
+		local glow = kit.decor("ScannerGlow", v(1, 0.1, 0.12), ring * turn * at(0, 1.85, -0.86), SKY)
+		glow.Material = Enum.Material.Neon
+	end
+	kit.spot("Exam", scanner * at(-1.6, 3.4, -2))
+
 	-- Each client draws its own patient's film on this.
 	kit.decor("LightboxFrame", v(6.6, 7.6, 0.2), ClinicLayout.lightbox * at(0, 0, 0.1), colors.steel)
 	kit.decor("Lightbox", v(6, 7, 0.2), ClinicLayout.lightbox, colors.dark)
@@ -142,6 +157,16 @@ local function laboratory()
 			if index % 2 == 0 then YELLOW else SKY
 		)
 	end
+	-- The blood analyser and its sample tubes.
+	local side = at(-9, 0, 2.6)
+	kit.table4(side, v(3, 3, 4), colors.paper)
+	kit.solid("BloodAnalyser", v(2, 1.7, 2), side * at(-0.2, 3.85, 0.6), colors.sheet)
+	kit.decor("BloodScreen", v(0.1, 0.8, 1.2), side * at(0.85, 4.1, 0.6), SKY)
+	for index = 1, 3 do
+		local tube = side * at(0.7, 3.4, -0.6 - index * 0.35)
+		kit.column("BloodTube", 0.22, 0.8, tube, Color3.fromRGB(190, 50, 60))
+	end
+	kit.spot("Blood", side * at(1, 3.8, -0.4))
 	poster(at(6, 7.2, BACK_WALL), SKY, { "TCM: tes utama TB", "TCM: the main TB test" })
 end
 
@@ -152,11 +177,28 @@ local function vitals()
 	kit.decor("ScaleDisplay", v(1.4, 0.8, 0.25), scale * at(1.5, 4.2, 0.3), colors.dark)
 	local cart = at(4, 0, 4)
 	kit.table4(cart, v(3, 2.8, 2), colors.steel)
-	screen(cart * at(0, 3.9, 0.3), v(2.2, 1.6, 0.14), { "SpO₂  HR", "RR  °C" })
+	screen(cart * at(0, 3.9, 0.3), v(2.2, 1.6, 0.14), { "SpO2  HR", "RR  °C" })
 	kit.decor("Oximeter", v(0.45, 0.35, 0.65), cart * at(-0.9, 2.95, -0.5), colors.trim)
 	kit.column("Stethoscope", 0.5, 0.2, cart * at(0.8, 2.9, -0.5), colors.dark)
 	kit.spot("Vitals", cart * at(0, 3.4, -0.7))
-	poster(at(5, 7, BACK_WALL), colors.trim, { "Dosis OAT mengikuti berat", "TB doses follow weight" })
+	-- The ECG couch and its machine.
+	local couch = ClinicLayout.ecgCouch
+	kit.solid("CouchBase", v(3, 1.6, 7), couch * at(0, 0.8, 0), colors.paper)
+	kit.solid("Couch", v(3.2, 0.5, 7.4), couch * at(0, 1.85, 0), colors.mattress)
+	kit.decor("Pillow", v(2.2, 0.3, 1.2), couch * at(0, 2.2, 2.8), colors.sheet)
+	kit.solid("EcgCart", v(1.4, 2.9, 1.2), couch * at(-2.7, 1.45, 2.2), colors.steel)
+	local paper = kit.decor("EcgScreen", v(1.4, 1, 0.12), couch * at(-2.7, 3.5, 2.2), colors.paper)
+	Build.sign(paper, { "EKG" }, Color3.fromRGB(220, 80, 90))
+	kit.spot("Ecg", couch * at(-2.3, 3.2, 0.4))
+	-- The finger-prick table.
+	local small = ClinicLayout.glucose
+	kit.table4(small, v(3, 2.6, 1.8), colors.wood)
+	kit.decor("Glucometer", v(0.6, 0.16, 0.9), small * at(0.4, 2.7, 0), colors.dark)
+	kit.decor("GlucometerScreen", v(0.44, 0.04, 0.4), small * at(0.4, 2.8, 0.15), SKY)
+	kit.decor("StripBox", v(0.7, 0.4, 0.5), small * at(-0.7, 2.8, 0.1), colors.trim)
+	kit.chair(ClinicLayout.glucoseChair, colors.mattress)
+	kit.spot("Glucose", small * at(0, 3.2, -0.6))
+	poster(at(5, 7, BACK_WALL), colors.trim, { "Dosis mengikuti berat", "Doses follow weight" })
 end
 
 local ROOMS: { [string]: () -> () } = {

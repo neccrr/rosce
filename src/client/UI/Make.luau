@@ -1,6 +1,9 @@
 --!strict
 -- Short helpers for building interface elements.
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Icons = require(ReplicatedStorage.Shared.UI.Icons)
 local Theme = require(script.Parent.UITheme)
 
 type Props = { [string]: any }
@@ -119,6 +122,103 @@ function Make.button(text: string, style: string?, onActivated: (() -> ())?, pro
 		Theme.bounce(button)
 		button.Activated:Connect(onActivated)
 	end
+	return button
+end
+
+-- One line of an icon and a short text, as wide as its content.
+function Make.tagged(icon: string, text: string, color: Color3, size: number, props: Props?): any
+	return Make.new(
+		"Frame",
+		merged({
+			BackgroundTransparency = 1,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.new(0, 0, 1, 0),
+		}, props or {}),
+		{
+			Make.list({
+				FillDirection = Enum.FillDirection.Horizontal,
+				VerticalAlignment = Enum.VerticalAlignment.Center,
+				HorizontalAlignment = Enum.HorizontalAlignment.Center,
+				Padding = UDim.new(0, 6),
+			}),
+			Icons.new(icon, size + 4, color, { LayoutOrder = 1 }),
+			Make.new("TextLabel", {
+				Name = "Label",
+				LayoutOrder = 2,
+				BackgroundTransparency = 1,
+				AutomaticSize = Enum.AutomaticSize.X,
+				Size = UDim2.new(0, 0, 1, 0),
+				Font = Theme.bold,
+				Text = text,
+				TextSize = size,
+				TextColor3 = color,
+			}),
+		}
+	)
+end
+
+-- A button with an icon beside a centred text.
+function Make.iconButton(
+	icon: string,
+	text: string,
+	style: string?,
+	onActivated: (() -> ())?,
+	props: Props?
+): any
+	local button = Make.button("", style, onActivated, props)
+	Make.tagged(icon, text, button.TextColor3, button.TextSize, {
+		Name = "Face",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Parent = button,
+	})
+	return button
+end
+
+-- A wide choice with its icon and text on the left.
+function Make.choice(icon: string, text: string, chosen: boolean, onActivated: () -> (), props: Props?): any
+	local color = if chosen then Theme.accent else Theme.muted
+	local button = Make.button(
+		text,
+		nil,
+		onActivated,
+		merged({
+			TextSize = Theme.small,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			BackgroundColor3 = if chosen then Theme.accentSoft else Theme.surface,
+			Font = if chosen then Theme.bold else Theme.medium,
+		}, props or {})
+	)
+	Make.new("UIPadding", {
+		PaddingLeft = UDim.new(0, 40),
+		PaddingRight = UDim.new(0, 8),
+		Parent = button,
+	})
+	-- The padding also moves the icon, so it is put back.
+	Icons.new(if chosen then "check" else icon, 20, color, {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, -29, 0.5, 0),
+		Parent = button,
+	})
+	if chosen then
+		button:FindFirstChildOfClass("UIStroke").Color = Theme.accent
+	end
+	return button
+end
+
+function Make.closeButton(window: Instance, onClose: () -> ()): any
+	local button = Make.button("", nil, onClose, {
+		Name = "CloseWindow",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.fromOffset(Theme.touch, Theme.touch),
+		Parent = window,
+	})
+	Icons.new("close", 22, Theme.ink, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Parent = button,
+	})
 	return button
 end
 

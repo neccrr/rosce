@@ -1,6 +1,7 @@
 --!strict
--- Ranks from experience points.
+-- Ranks from experience points, and what they open.
 
+local Choices = require(script.Parent.Parent.Content.Clinic.Choices)
 local ClinicConfig = require(script.Parent.ClinicConfig)
 
 local Progress = {}
@@ -20,6 +21,18 @@ function Progress.rank(xp: number): (number, number)
 	end
 	local from = ranks[index].xp
 	return index, (xp - from) / (following.xp - from)
+end
+
+-- The departments open to someone with this much XP, in the order of Choices.
+function Progress.departments(xp: number, openAll: boolean): { string }
+	local rank = Progress.rank(xp)
+	local open = {}
+	for _, department in Choices.departments do
+		if openAll or rank >= (ClinicConfig.departmentRank :: any)[department.id] then
+			table.insert(open, department.id)
+		end
+	end
+	return open
 end
 
 return Progress

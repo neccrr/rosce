@@ -13,7 +13,7 @@ local ClinicPatient = require(script.Parent.ClinicPatient)
 local HUDController = require(script.Parent.HUDController)
 local Locale = require(script.Parent.Locale)
 local Make = require(Client.UI.Make)
-local PatientTabletUI = require(Client.UI.PatientTabletUI)
+local TabletUI = require(Client.UI.TabletUI)
 local Remotes = require(Shared.Remotes)
 local RoomController = require(script.Parent.RoomController)
 local ShiftMachine = require(Shared.Clinic.ShiftMachine)
@@ -26,12 +26,13 @@ local ShiftController = {}
 
 local snapshot: ShiftMachine.Snapshot? = nil
 local profile: HUDController.Profile? = nil
+local departments: { string } = {} -- the open ones
 local hud: HUDController.HUD? = nil
 local windows: any = nil -- the layer that the windows are drawn on
 local hudLayer: any = nil
 local open: string? = nil -- "tablet" | "gear"
 local drawn: string? = nil -- the window drawn last, so that only a new one slides in
-local draft: PatientTabletUI.Draft = { tab = "profile", lightbox = false }
+local draft: TabletUI.Draft = TabletUI.newDraft()
 local scrolls: { [string]: Vector2 } = {}
 local unread = false
 local confirming = false
@@ -73,13 +74,16 @@ local function setOpen(window: string?)
 	render()
 end
 
-local tabletActions: PatientTabletUI.Actions = {
+local tabletActions: TabletUI.Actions = {
 	close = function()
 		setOpen(nil)
 	end,
 	change = function(key, value)
 		(draft :: any)[key] = value
 		render()
+	end,
+	remember = function(key, value)
+		(draft :: any)[key] = value
 	end,
 	ask = function(question)
 		perform({ type = "Ask", question = question })
@@ -94,6 +98,8 @@ local tabletActions: PatientTabletUI.Actions = {
 			therapy = draft.therapy,
 			formula = draft.formula,
 			tablets = draft.tablets,
+			dose = draft.dose,
+			steps = draft.steps,
 		})
 	end,
 	wash = function()
@@ -140,12 +146,15 @@ local function updatePrompts()
 	offer("Decon:Decon", "promptGear", placeName("Decon"), current ~= nil and isGearing(current))
 	for _, order in Choices.orders do
 		local state = if current then current.orders[order.id] else nil
-		offer(
-			`{order.room}:{order.id}`,
-			"promptTest",
-			Locale.pick(order.name),
-			state ~= nil and state.status == "ordered"
-		)
+		-- An examination can be in more than one room.
+		for _, room in Choices.rooms do
+			offer(
+				`{room.id}:{order.id}`,
+				"promptTest",
+				Locale.pick(order.name),
+				state ~= nil and state.status == "ordered" and state.room == room.id
+			)
+		end
 	end
 end
 
@@ -219,9 +228,9 @@ function render()
 			send("ClinicLeave")
 		end, animate)
 	elseif window == "tablet" then
-		PatientTabletUI.render(windows, current, draft, tabletActions, animate)
+		TabletUI.render(windows, current, draft, tabletActions, animate)
 	elseif window == "gear" then
-		PatientTabletUI.renderGear(windows, current, tabletActions, animate)
+		TabletUI.renderGear(windows, current, tabletActions, animate)
 	end
 	if window then
 		rememberScrolls(window)
@@ -318,7 +327,7 @@ local function onState(new: ShiftMachine.Snapshot?, outcome: ShiftMachine.Outcom
 	snapshot = new
 	if new and (not before or before.number ~= new.number) then
 		open = nil
-		draft = { tab = "profile", lightbox = false }
+		draft = TabletUI.newDraft()
 		scrolls = {}
 		unread = false
 	end
@@ -343,6 +352,10 @@ end
 
 function ShiftController.profile(): HUDController.Profile?
 	return profile
+end
+
+function ShiftController.departments(): { string }
+	return departments
 end
 
 -- Draws again, for example in the other language.
@@ -377,8 +390,9 @@ function ShiftController.start(toggleLanguage: () -> (), onActive: (boolean) -> 
 	})
 	connectRooms()
 
-	Remotes.get("ClinicProfile").OnClientEvent:Connect(function(new)
+	Remotes.get("ClinicProfile").OnClientEvent:Connect(function(new, open)
 		profile = new
+		departments = open
 		if hud then
 			hud:setProfile(new)
 		end

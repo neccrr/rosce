@@ -14,7 +14,7 @@ return {
 			EN = "The cuff sits three fingers above the elbow crease.",
 		},
 		["Thermometer:Axilla"] = { ID = "Suhu 36,8 °C.", EN = "Temperature 36.8 °C." },
-		["Oximeter:Fingertip"] = { ID = "SpO₂ 98%.", EN = "SpO₂ 98%." },
+		["Oximeter:Fingertip"] = { ID = "SpO2 98%.", EN = "SpO2 98%." },
 		["CountPulse:RadialPulse"] = {
 			ID = "Nadi 80x/menit, reguler, kuat.",
 			EN = "Pulse 80 per minute, regular, strong.",
@@ -173,7 +173,7 @@ return {
 				},
 				{
 					id = "oxygen",
-					text = { ID = "SpO₂: oksimeter di ujung jari", EN = "SpO₂: oximeter on a fingertip" },
+					text = { ID = "SpO2: oksimeter di ujung jari", EN = "SpO2: oximeter on a fingertip" },
 					action = { type = "UseTool", tool = "Oximeter", target = "Fingertip" },
 					feedback = { ID = "Normal ≥95%.", EN = "Normal is 95% or more." },
 				},

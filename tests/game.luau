@@ -187,6 +187,12 @@ return function(test, equal)
 	end)
 
 	test("the menu shows the saved score in Indonesian, then switches to English", function()
+		-- Hospital shifts come first; the stations are behind their own tab.
+		assert(
+			gui:FindFirstChild("StartShift", true) and not gui:FindFirstChild("Thorax", true),
+			"first page"
+		)
+		press("SwitchPage")
 		assert(shows("Skor ujian terbaik: 10%"), "saved score")
 		press("Language")
 		assert(shows("Best exam score: 10%"), "English")

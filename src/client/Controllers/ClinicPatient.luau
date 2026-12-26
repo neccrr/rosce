@@ -7,8 +7,10 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage.Shared
 local Client = script.Parent.Parent
+local Choices = require(Shared.Content.Clinic.Choices)
 local ClinicLayout = require(Shared.Clinic.ClinicLayout)
 local Figure = require(Shared.Body.Figure)
+local Icons = require(Shared.UI.Icons)
 local Looks = require(script.Parent.Looks)
 local Make = require(Client.UI.Make)
 local ShiftMachine = require(Shared.Clinic.ShiftMachine)
@@ -52,28 +54,59 @@ local function overhead(shown: Figure.Figure, name: string)
 		AlwaysOnTop = true,
 		Parent = shown.model:FindFirstChild("Head"),
 	})
-	Make.new("TextLabel", {
-		Name = "Label",
+	Make.new("Frame", {
+		Name = "Panel",
 		BackgroundColor3 = Theme.surface,
 		Size = UDim2.fromScale(1, 1),
-		Font = Theme.bold,
-		TextSize = Theme.small,
-		TextColor3 = Theme.ink,
-		Text = name,
 		Parent = gui,
-	}, { Make.corner(Theme.pill), Make.stroke() })
+	}, {
+		Make.corner(Theme.pill),
+		Make.stroke(),
+		Make.new("TextLabel", {
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(34, 0),
+			Size = UDim2.new(1, -46, 1, 0),
+			Font = Theme.bold,
+			Text = name,
+			TextSize = Theme.small,
+			TextColor3 = Theme.ink,
+		}),
+	})
 end
 
 local NEEDS: { [string]: string } = {
-	goalCall = "👋",
-	goalProtect = "😷",
-	goalAsk = "💬",
-	goalOrder = "📋",
-	goalWait = "⏳",
-	goalTreat = "💊",
-	goalDecon = "✅",
+	goalCall = "wave",
+	goalProtect = "shield",
+	goalAsk = "message",
+	goalOrder = "chart",
+	goalWait = "hourglass",
+	goalTreat = "pill",
+	goalDecon = "check",
 }
-local PLACE_ICONS: { [string]: string } = { Radiology = "☢", Vitals = "⚖", Lab = "🧪" }
+
+-- What the patient is waiting for.
+local function showNeed(shown: Figure.Figure, goal: ShiftMachine.Goal)
+	local name = NEEDS[goal.key]
+	for _, order in Choices.orders do
+		if order.id == goal.order then
+			name = order.icon
+		end
+	end
+	local panel = (shown.model:FindFirstChild("Head") :: any).Overhead.Panel
+	if panel:GetAttribute("Need") == name then
+		return
+	end
+	panel:SetAttribute("Need", name)
+	local old = panel:FindFirstChild("Icon")
+	if old then
+		old:Destroy()
+	end
+	Icons.new(name, 20, Theme.accent, {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 12, 0.5, 0),
+		Parent = panel,
+	})
+end
 
 -- `roomOf` finds a clinic room by its id.
 function ClinicPatient.show(snapshot: ShiftMachine.Snapshot, roomOf: (string) -> Instance)
@@ -91,9 +124,10 @@ function ClinicPatient.show(snapshot: ShiftMachine.Snapshot, roomOf: (string) ->
 		shownNumber = snapshot.number
 	end
 	local current = shown :: Figure.Figure
-	if shownAt ~= patient.at then
-		shownAt = patient.at
-		local spot = ClinicLayout.patient(patient.at)
+	local where = `{patient.at}:{patient.spot}`
+	if shownAt ~= where then
+		shownAt = where
+		local spot = ClinicLayout.patient(patient.spot)
 		local base = CFrame.new()
 		if patient.at ~= "Reception" then
 			base = roomOf(patient.at):GetAttribute("Frame") :: CFrame
@@ -102,9 +136,7 @@ function ClinicPatient.show(snapshot: ShiftMachine.Snapshot, roomOf: (string) ->
 	end
 	local goal = snapshot.goal
 	if goal then
-		local icon = if goal.key == "goalExamine" then PLACE_ICONS[goal.place] else NEEDS[goal.key]
-		local head = current.model:FindFirstChild("Head") :: any
-		head.Overhead.Label.Text = `{icon or ""} {patient.name}`
+		showNeed(current, goal)
 	end
 
 	local xray = snapshot.orders.Xray

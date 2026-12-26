@@ -16,7 +16,15 @@ local Dosing = require(script.Parent.Dosing)
 type Text = { ID: string, EN: string }
 
 export type OrderState = { status: string, readyAt: number? } -- ordered | processing | done
-export type Treatment = { diagnosis: string, therapy: string, formula: string?, tablets: number? }
+export type Treatment = {
+	diagnosis: string,
+	therapy: string,
+	-- The treatment plan. Which of these is set depends on the therapy's widget.
+	formula: string?,
+	tablets: number?,
+	dose: number?, -- which choice of the dose plan
+	steps: { string }?,
+}
 
 type Patient = {
 	case: CaseGenerator.Case,
@@ -63,17 +71,25 @@ export type Report = {
 
 export type OrderView = {
 	status: string,
+	room: string, -- where it is done
 	readyAt: number?,
 	text: Text?,
 	film: string?,
+	rhythm: string?,
+	glucose: number?,
 	readings: {
 		weight: number,
 		temperature: number,
 		breaths: number,
 		pulse: number,
 		oxygen: number,
+		systolic: number,
+		diastolic: number,
 	}?,
 }
+
+-- `order` is the test to do next, if that is the goal.
+export type Goal = { key: string, place: string, order: string? }
 
 export type Snapshot = {
 	phase: string,
@@ -88,7 +104,7 @@ export type Snapshot = {
 	stage: string?,
 	stagePosition: number?,
 	stages: { string }?,
-	goal: { key: string, place: string }?,
+	goal: Goal?,
 	endsAt: number?,
 	patient: {
 		name: string,
@@ -96,9 +112,11 @@ export type Snapshot = {
 		sex: string,
 		child: boolean,
 		complaint: Text,
+		department: string,
 		airborne: boolean,
 		called: boolean,
-		at: string, -- where the patient is
+		at: string, -- the room the patient is in
+		spot: string, -- where in that room: the room itself, or the test being done
 	}?,
 	answers: { [string]: Text },
 	orders: { [string]: OrderView },
@@ -114,6 +132,7 @@ export type Outcome = { ok: boolean, message: Text? }
 
 export type Machine = {
 	shift: ClinicConfig.Shift,
+	departments: { string },
 	room: string,
 	generator: CaseGenerator.Generator,
 	phase: string,
@@ -163,6 +182,14 @@ local MESSAGES: { [string]: Text } = {
 		ID = "Pilih diagnosis dan terapi dulu.",
 		EN = "Choose a diagnosis and a treatment first.",
 	},
+	weighFirst = {
+		ID = "Dosis ini butuh berat badan. Timbang pasien dulu.",
+		EN = "This dose needs a body weight. Weigh the patient first.",
+	},
+	incompletePlan = {
+		ID = "Lengkapi rencana terapinya dulu.",
+		EN = "Complete the treatment plan first.",
+	},
 	tookTooLong = {
 		ID = "Pasien menunggu terlalu lama dan ditangani dokter lain.",
 		EN = "The patient waited too long and another doctor took over.",
@@ -190,7 +217,7 @@ local function always(): boolean
 	return true
 end
 local function isAirborne(patient: Patient): boolean
-	return patient.case.condition.airborne
+	return patient.case.condition.airborne == true
 end
 local function isTreated(patient: Patient): boolean
 	return patient.treatment ~= nil
@@ -257,7 +284,7 @@ local function stagesOf(patient: Patient): ({ string }, number)
 end
 
 local function newPatient(self: Machine, now: number)
-	local case = CaseGenerator.next(self.shift, self.recent, self.generator, self.names)
+	local case = CaseGenerator.next(self.shift, self.departments, self.recent, self.generator, self.names)
 	table.insert(self.recent, case.condition.id)
 	if #self.recent > AVOID_RECENT then
 		table.remove(self.recent, 1)
@@ -296,10 +323,12 @@ function ShiftMachine.new(
 	shift: ClinicConfig.Shift,
 	room: string,
 	generator: CaseGenerator.Generator,
-	now: number
+	now: number,
+	departments: { string }
 ): Machine
 	local self: Machine = {
 		shift = shift,
+		departments = departments,
 		room = room,
 		generator = generator,
 		phase = "patient",
@@ -325,13 +354,87 @@ local function contains(orders: { [string]: OrderState }, id: string): boolean
 	return order ~= nil and order.status == "done"
 end
 
-local function nameOf(list: { { id: string, text: Text } }, id: string): Text
+local function nameOf(list: { any }, id: string): Text
 	for _, entry in list do
 		if entry.id == id then
 			return entry.text
 		end
 	end
 	return { ID = id, EN = id }
+end
+
+local function entry(list: { any }, id: any): any
+	for _, item in list do
+		if item.id == id then
+			return item
+		end
+	end
+	return nil
+end
+
+-- How much of the treatment plan is right (0 to 1), and what it should have been.
+local function planShare(patient: Patient, therapy: Choices.Therapy): (number, Text)
+	local case = patient.case
+	local condition = case.condition
+	local treatment: Treatment = patient.treatment or { diagnosis = "", therapy = "" }
+	local weight = case.weight
+	if therapy.widget == "Tablets" then
+		local formula = condition.formula :: string
+		local expected = Dosing.tablets(formula, weight)
+		local name = nameOf(Choices.formulas, formula)
+		local right = treatment.formula == formula and treatment.tablets == expected
+		return if right then 1 else 0,
+			{
+				ID = `Dosis untuk {weight} kg: {expected} tablet {name.ID} per hari.`,
+				EN = `Dose for {weight} kg: {expected} tablets of {name.EN} a day.`,
+			}
+	elseif therapy.widget == "Dose" then
+		local id = therapy.plan :: string
+		local plan = Dosing.plans[id]
+		local expected = Dosing.correct(id)
+		local amount = Dosing.amount(id, expected, weight)
+		return if treatment.dose == expected then 1 else 0,
+			{
+				ID = `Dosis untuk {weight} kg: sekitar {amount} {plan.unit.ID}. {plan.guide.ID}.`,
+				EN = `Dose for {weight} kg: about {amount} {plan.unit.EN}. {plan.guide.EN}.`,
+			}
+	end
+	-- The checklist: each wrong step cancels a right one.
+	local needed = condition.steps or {}
+	local count = 0
+	local wrong: { Text }, missing: { Text } = {}, {}
+	for _, step in Choices.steps do
+		local chosen = has(treatment.steps or {}, step.id)
+		if has(needed, step.id) then
+			if chosen then
+				count += 1
+			else
+				table.insert(missing, step.text)
+			end
+		elseif chosen and not step.safe and not has(condition.fine or {}, step.id) then
+			count -= 1
+			table.insert(wrong, step.text)
+		end
+	end
+	local note = { ID = "", EN = "" }
+	local labels: { [string]: { string } } = {
+		ID = { "Belum dilakukan", "Tidak tepat" },
+		EN = { "Left out", "Not right here" },
+	}
+	for language, words in labels do
+		local parts = {}
+		for index, list in { missing, wrong } do
+			local names = {}
+			for _, text in list do
+				table.insert(names, (text :: any)[language])
+			end
+			if #names > 0 then
+				table.insert(parts, `{words[index]}: {table.concat(names, ", ")}.`)
+			end
+		end
+		(note :: any)[language] = table.concat(parts, " ")
+	end
+	return math.max(0, count) / #needed, note
 end
 
 local function score(patient: Patient): ({ Row }, boolean, boolean, { Text })
@@ -361,11 +464,12 @@ local function score(patient: Patient): ({ Row }, boolean, boolean, { Text })
 	end
 	row("history", points.history * askedKeys / #condition.key, points.history)
 	if askedKeys < #condition.key then
-		for _, question in Choices.questions do
-			if has(condition.key, question.id) and not has(patient.asked, question.id) then
+		for _, id in condition.key do
+			if not has(patient.asked, id) then
+				local question = Choices.questions[id]
 				table.insert(notes, {
-					ID = `Belum ditanyakan: "{question.text.ID}"`,
-					EN = `Not asked: "{question.text.EN}"`,
+					ID = `Belum ditanyakan: "{question.ID}"`,
+					EN = `Not asked: "{question.EN}"`,
 				})
 			end
 		end
@@ -408,20 +512,16 @@ local function score(patient: Patient): ({ Row }, boolean, boolean, { Text })
 	end
 
 	local rightDose = true
-	local formula = condition.formula
-	if formula then
-		local expected = Dosing.tablets(formula, patient.case.weight)
-		rightDose = rightTherapy
-			and treatment ~= nil
-			and treatment.formula == formula
-			and treatment.tablets == expected
-		row("dose", if rightDose then points.dose else 0, points.dose)
+	local therapy = entry(Choices.therapies, condition.therapy)
+	if therapy.widget then
+		local share, note = planShare(patient, therapy)
+		if not rightTherapy then
+			share = 0
+		end
+		rightDose = share == 1
+		row("dose", points.dose * share, points.dose)
 		if treatment and not rightDose then
-			local name = nameOf(Choices.formulas, formula)
-			table.insert(notes, {
-				ID = `Dosis untuk {patient.case.weight} kg: {expected} tablet {name.ID} per hari.`,
-				EN = `Dose for {patient.case.weight} kg: {expected} tablets of {name.EN} a day.`,
-			})
+			table.insert(notes, note)
 		end
 	end
 	return rows, rightDiagnosis and rightTherapy and rightDose, rightOrders, notes
@@ -557,13 +657,17 @@ local function slip(patient: Patient, key: string): Outcome
 	return no(key)
 end
 
-local function entry(list: { any }, id: any): any
-	for _, item in list do
-		if item.id == id then
-			return item
-		end
+-- Where a test is done. A plain examination takes place in the consulting room, and a
+-- head CT in radiology.
+local function roomFor(self: Machine, order: Choices.Order): string
+	if order.id == "Exam" and self.patient.case.condition.scan then
+		return "Radiology"
 	end
-	return nil
+	return order.room or self.room
+end
+
+local function questionsFor(patient: Patient): { string }
+	return entry(Choices.departments, patient.case.condition.department).questions
 end
 
 type Handler = {
@@ -574,6 +678,44 @@ type Handler = {
 
 local WITH_PATIENT = { "Anamnesis", "Workup", "Treatment" }
 local GEARING = { "Protection", "Decontamination" }
+
+-- Taken to the laboratory without the patient, and ready a little later.
+local function isSample(order: string): boolean
+	return entry(Choices.orders, order).room == "Lab"
+end
+
+local function isWhole(value: any, highest: number): boolean
+	return type(value) == "number" and value % 1 == 0 and value >= 1 and value <= highest
+end
+
+-- A plan for each widget: the parts of the request that are used, or nil if they do not
+-- make sense.
+local PLANS: { [string]: (any, any) -> { [string]: any }? } = {
+	Tablets = function(_, action)
+		if not entry(Choices.formulas, action.formula) or not isWhole(action.tablets, Dosing.maxTablets) then
+			return nil
+		end
+		return { formula = action.formula, tablets = action.tablets }
+	end,
+	Dose = function(therapy, action)
+		return if isWhole(action.dose, #Dosing.plans[therapy.plan].choices)
+			then { dose = action.dose }
+			else nil
+	end,
+	Checklist = function(_, action)
+		local wanted = action.steps
+		if type(wanted) ~= "table" then
+			return nil
+		end
+		local steps = {}
+		for _, step in Choices.steps do
+			if has(wanted, step.id) then
+				table.insert(steps, step.id)
+			end
+		end
+		return if #steps > 0 then { steps = steps } else nil
+	end,
+}
 
 local function consult(self: Machine): string?
 	return self.room
@@ -646,9 +788,14 @@ local HANDLERS: { [string]: Handler } = {
 	Ask = {
 		stages = WITH_PATIENT,
 		place = function(self, action)
-			return if entry(Choices.questions, action.question) then self.room else nil
+			return if type(action.question) == "string" and Choices.questions[action.question]
+				then self.room
+				else nil
 		end,
 		run = function(_, patient, action)
+			if not has(questionsFor(patient), action.question) then
+				return { ok = false }
+			end
 			if not has(patient.asked, action.question) then
 				table.insert(patient.asked, action.question)
 			end
@@ -673,15 +820,15 @@ local HANDLERS: { [string]: Handler } = {
 	},
 	Examine = {
 		stages = WITH_PATIENT,
-		place = function(_, action)
+		place = function(self, action)
 			local order = entry(Choices.orders, action.order)
-			return if order then order.room else nil
+			return if order then roomFor(self, order) else nil
 		end,
 		run = function(_, patient, action, now)
 			local order = patient.orders[action.order]
 			if not order or order.status ~= "ordered" then
 				return no("notNow")
-			elseif action.order == "Sputum" then
+			elseif isSample(action.order) then
 				order.status = "processing"
 				order.readyAt = now + ClinicConfig.labSeconds
 			else
@@ -697,29 +844,27 @@ local HANDLERS: { [string]: Handler } = {
 			if anyOrder(patient, "ordered") or anyOrder(patient, "processing") then
 				return no("resultsPending")
 			end
-			local isDrug = action.therapy == "OAT"
-			local tablets = action.tablets
-			if
-				not entry(Choices.diagnoses, action.diagnosis)
-				or not entry(Choices.therapies, action.therapy)
-				or (isDrug and not entry(Choices.formulas, action.formula))
-				or (
-					isDrug
-					and (
-						type(tablets) ~= "number"
-						or tablets % 1 ~= 0
-						or tablets < 1
-						or tablets > Dosing.maxTablets
-					)
-				)
-			then
+			local therapy = entry(Choices.therapies, action.therapy)
+			if not therapy or not entry(Choices.diagnoses, action.diagnosis) then
 				return no("incomplete")
+			end
+			local plan: { [string]: any }? = {}
+			if therapy.widget then
+				if therapy.widget ~= "Checklist" and not patient.orders.Vitals then
+					return no("weighFirst")
+				end
+				plan = PLANS[therapy.widget](therapy, action)
+			end
+			if not plan then
+				return no("incompletePlan")
 			end
 			patient.treatment = {
 				diagnosis = action.diagnosis,
 				therapy = action.therapy,
-				formula = if isDrug then action.formula else nil,
-				tablets = if isDrug then tablets else nil,
+				formula = plan.formula,
+				tablets = plan.tablets,
+				dose = plan.dose,
+				steps = plan.steps,
 			}
 			return yes()
 		end,
@@ -791,7 +936,7 @@ end
 
 -- What the client may see -----------------------------------------------------
 
-local function goalOf(self: Machine, stage: string): { key: string, place: string }
+local function goalOf(self: Machine, stage: string): Goal
 	local patient = self.patient
 	if stage == "Registration" then
 		return { key = "goalCall", place = "Reception" }
@@ -803,7 +948,7 @@ local function goalOf(self: Machine, stage: string): { key: string, place: strin
 		for _, order in Choices.orders do
 			local state = patient.orders[order.id]
 			if state and state.status == "ordered" then
-				return { key = "goalExamine", place = order.room }
+				return { key = "goalExamine", place = roomFor(self, order), order = order.id }
 			end
 		end
 		if anyOrder(patient, "processing") then
@@ -814,27 +959,50 @@ local function goalOf(self: Machine, stage: string): { key: string, place: strin
 	return { key = if stage == "Treatment" then "goalTreat" else "goalAsk", place = self.room }
 end
 
-local function orderViews(patient: Patient): { [string]: OrderView }
-	local case = patient.case
+-- What each finished test shows.
+local function result(view: OrderView, id: string, case: CaseGenerator.Case)
+	local condition = case.condition
+	local normal = Choices.normal
+	if id == "Xray" then
+		view.film = condition.film or normal.film
+		view.text = condition.filmText or normal.filmText
+	elseif id == "Sputum" then
+		view.text = condition.sputum or normal.sputum
+	elseif id == "Blood" then
+		view.text = condition.blood or normal.blood
+	elseif id == "Glucose" then
+		view.glucose = case.glucose
+	elseif id == "Ecg" then
+		view.rhythm = condition.rhythm or normal.rhythm
+		view.text = condition.ecgText or normal.ecgText
+	elseif id == "Exam" then
+		view.film = condition.scan
+		view.text = condition.exam or normal.exam
+	else
+		view.text = condition.lungs or normal.lungs
+		view.readings = {
+			weight = case.weight,
+			temperature = case.temperature,
+			breaths = case.breaths,
+			pulse = case.pulse,
+			oxygen = case.oxygen,
+			systolic = case.systolic,
+			diastolic = case.diastolic,
+		}
+	end
+end
+
+local function orderViews(self: Machine): { [string]: OrderView }
+	local patient = self.patient
 	local views = {}
 	for id, order in patient.orders do
-		local view: OrderView = { status = order.status, readyAt = order.readyAt }
+		local view: OrderView = {
+			status = order.status,
+			readyAt = order.readyAt,
+			room = roomFor(self, entry(Choices.orders, id)),
+		}
 		if order.status == "done" then
-			if id == "Xray" then
-				view.film = case.condition.film
-				view.text = case.condition.filmText
-			elseif id == "Sputum" then
-				view.text = case.condition.sputum
-			else
-				view.text = case.condition.lungs
-				view.readings = {
-					weight = case.weight,
-					temperature = case.temperature,
-					breaths = case.breaths,
-					pulse = case.pulse,
-					oxygen = case.oxygen,
-				}
-			end
+			result(view, id, patient.case)
 		end
 		views[id] = view
 	end
@@ -843,7 +1011,7 @@ end
 
 function ShiftMachine.snapshot(self: Machine): Snapshot
 	local shift = self.shift
-	local result: Snapshot = {
+	local view: Snapshot = {
 		phase = self.phase,
 		shift = shift.id,
 		number = self.number,
@@ -857,9 +1025,9 @@ function ShiftMachine.snapshot(self: Machine): Snapshot
 		orders = {},
 	}
 	if self.phase == "summary" then
-		result.card = self.cards[#self.cards]
+		view.card = self.cards[#self.cards]
 	elseif self.phase == "report" then
-		result.report = self.report
+		view.report = self.report
 	else
 		local patient = self.patient
 		local case = patient.case
@@ -867,33 +1035,37 @@ function ShiftMachine.snapshot(self: Machine): Snapshot
 		local stage = stages[position]
 		local goal = goalOf(self, stage)
 		for _, question in patient.asked do
-			result.answers[question] = case.answers[question]
+			view.answers[question] = case.answers[question]
 		end
-		-- The patient goes along to radiology and the scale. Sputum is only a sample.
+		-- The patient goes along to every test except those on a sample.
 		local at = if not patient.called then "Reception" else self.room
-		if goal.key == "goalExamine" and goal.place ~= "Lab" then
-			at = goal.place
+		local spot = at
+		local test = goal.order
+		if test and not isSample(test) then
+			at, spot = goal.place, if case.condition.scan and test == "Exam" then "Ct" else test
 		end
-		result.stage = stage
-		result.stagePosition = position
-		result.stages = stages
-		result.goal = goal
-		result.endsAt = if patient.treatment then nil else patient.endsAt
-		result.patient = {
+		view.stage = stage
+		view.stagePosition = position
+		view.stages = stages
+		view.goal = goal
+		view.endsAt = if patient.treatment then nil else patient.endsAt
+		view.patient = {
 			name = case.name,
 			age = case.age,
 			sex = case.sex,
 			child = case.condition.child == true,
 			complaint = case.complaint,
-			airborne = case.condition.airborne,
+			department = case.condition.department,
+			airborne = case.condition.airborne == true,
 			called = patient.called,
 			at = at,
+			spot = spot,
 		}
-		result.orders = orderViews(patient)
-		result.treated = patient.treatment ~= nil
-		result.washed = patient.washed
+		view.orders = orderViews(self)
+		view.treated = patient.treatment ~= nil
+		view.washed = patient.washed
 	end
-	return result
+	return view
 end
 
 return ShiftMachine

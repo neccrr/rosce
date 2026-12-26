@@ -65,7 +65,7 @@ return {
 					EN = "Breathing 20 per minute, regular.",
 				},
 				["Thermometer:Axilla"] = { ID = "Suhu 38,9 °C.", EN = "Temperature 38.9 °C." },
-				["Oximeter:Fingertip"] = { ID = "SpO₂ 98%.", EN = "SpO₂ 98%." },
+				["Oximeter:Fingertip"] = { ID = "SpO2 98%.", EN = "SpO2 98%." },
 				["Look:Chest"] = {
 					ID = "Dada kanan tertinggal saat bernapas.",
 					EN = "The right chest lags when breathing.",
@@ -156,7 +156,7 @@ return {
 					EN = "Breathing 20 per minute, regular.",
 				},
 				["Thermometer:Axilla"] = { ID = "Suhu 39,4 °C.", EN = "Temperature 39.4 °C." },
-				["Oximeter:Fingertip"] = { ID = "SpO₂ 98%.", EN = "SpO₂ 98%." },
+				["Oximeter:Fingertip"] = { ID = "SpO2 98%.", EN = "SpO2 98%." },
 				["Look:Face"] = {
 					ID = "Tampak sakit sedang, konjungtiva pucat.",
 					EN = "Moderately ill, with pale inner eyelids.",
@@ -222,7 +222,7 @@ return {
 					EN = "Breathing 18 per minute, regular.",
 				},
 				["Thermometer:Axilla"] = { ID = "Suhu 39,1 °C.", EN = "Temperature 39.1 °C." },
-				["Oximeter:Fingertip"] = { ID = "SpO₂ 98%.", EN = "SpO₂ 98%." },
+				["Oximeter:Fingertip"] = { ID = "SpO2 98%.", EN = "SpO2 98%." },
 				["Look:Face"] = {
 					ID = "Tampak sakit sedang, lidah kotor dengan tepi merah.",
 					EN = "Moderately ill, coated tongue with red edges.",

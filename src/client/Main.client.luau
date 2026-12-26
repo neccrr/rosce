@@ -35,6 +35,7 @@ type Destination = { mode: Types.Mode, station: string, position: number, total:
 
 local screen: Screen = "menu"
 local lobbyState: Types.LobbyState? = nil
+local menuChoice: Lobby.Choice = { page = "shift", shift = "Morning" }
 local destination: Destination? = nil
 local view: Hud.View? = nil
 local card: Types.ScoreCard? = nil
@@ -319,15 +320,19 @@ function render()
 			},
 		})
 	else
-		Lobby.render(root, lobbyState, ShiftController.profile(), {
+		Lobby.render(root, lobbyState, ShiftController.profile(), ShiftController.departments(), menuChoice, {
 			practice = function(station)
 				send("StartSession", "Practice", station)
 			end,
 			exam = function()
 				send("StartSession", "Exam")
 			end,
-			shift = function(id)
-				send("ClinicStart", id)
+			choose = function(key, value)
+				(menuChoice :: any)[key] = value
+				render()
+			end,
+			startShift = function()
+				send("ClinicStart", menuChoice.shift, menuChoice.department)
 			end,
 			toggleLanguage = toggleLanguage,
 			close = function()

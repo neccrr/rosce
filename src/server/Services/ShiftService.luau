@@ -4,6 +4,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage.Shared
@@ -21,6 +22,8 @@ type Run = { machine: ShiftMachine.Machine, paid: number, reported: boolean }
 
 local TICK_SECONDS = 0.25
 
+local openAll = ClinicConfig.openAllInStudio and RunService:IsStudio()
+
 local ShiftService = {}
 
 local generator = Random.new()
@@ -30,11 +33,15 @@ local function now(): number
 	return Workspace:GetServerTimeNow()
 end
 
+local function openDepartments(player: Player): { string }
+	return Progress.departments(ProfileService.get(player.UserId).xp, openAll)
+end
+
 local function sendProfile(player: Player)
 	local profile = ProfileService.get(player.UserId)
 	local rank = Progress.rank(profile.xp)
 	GearService.setTitle(player, ClinicConfig.ranks[rank].title.ID)
-	Remotes.get("ClinicProfile"):FireClient(player, profile)
+	Remotes.get("ClinicProfile"):FireClient(player, profile, openDepartments(player))
 end
 
 -- Pays for patients finished since the last time.
@@ -101,12 +108,20 @@ function ShiftService.start(isBusy: (Player) -> boolean)
 	end
 
 	listen("ClientReady", sendProfile)
-	listen("ClinicStart", function(player, id)
+	listen("ClinicStart", function(player, id, department)
 		local shift = ShiftMachine.shift(id)
 		if not shift or runs[player.UserId] or isBusy(player) then
 			return
 		end
-		local machine = ShiftMachine.new(shift, quietestRoom(), generator, now())
+		-- One department, or all the open ones.
+		local departments = openDepartments(player)
+		if department ~= nil then
+			if not table.find(departments, department) then
+				return
+			end
+			departments = { department }
+		end
+		local machine = ShiftMachine.new(shift, quietestRoom(), generator, now(), departments)
 		local run: Run = { machine = machine, paid = 0, reported = false }
 		runs[player.UserId] = run
 		update(player, run)

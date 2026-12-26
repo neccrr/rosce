@@ -25,6 +25,9 @@ export type Case = {
 	breaths: number,
 	pulse: number,
 	oxygen: number,
+	systolic: number,
+	diastolic: number,
+	glucose: number,
 }
 
 local NAMES: { [string]: { string } } = {
@@ -60,29 +63,52 @@ local function whole(generator: Generator, range: { number }): number
 	return generator:NextInteger(range[1], range[2])
 end
 
--- `recent` holds conditions to avoid, so the same one does not come twice in a row.
+-- `recent` holds conditions to avoid, oldest first, so the same one does not come twice in
+-- a row. If a small department runs out, older ones are allowed again, and after that the
+-- other urgency. The very last condition never repeats.
 function CaseGenerator.condition(
-	weights: { [string]: number },
+	urgent: number,
+	departments: { string },
 	recent: { string },
 	generator: Generator
 ): Conditions.Condition
-	local sizes: { [string]: number } = {}
-	local choices = {}
-	for _, condition in Conditions do
-		if (weights[condition.group] or 0) > 0 and not table.find(recent, condition.id) then
-			table.insert(choices, condition)
-			sizes[condition.group] = (sizes[condition.group] or 0) + 1
+	local wantUrgent = generator:NextNumber(0, 1) < urgent
+	local function matching(from: number, anyUrgency: boolean): { Conditions.Condition }
+		local list = {}
+		for _, condition in Conditions do
+			local position = table.find(recent, condition.id)
+			if
+				table.find(departments, condition.department)
+				and (anyUrgency or condition.urgent == wantUrgent)
+				and not (position and position >= from)
+			then
+				table.insert(list, condition)
+			end
+		end
+		return list
+	end
+	local choices: { Conditions.Condition } = {}
+	for _, anyUrgency in { false, true } do
+		for from = 1, math.max(1, #recent) do
+			if #choices == 0 then
+				choices = matching(from, anyUrgency)
+			end
 		end
 	end
 	assert(#choices > 0, "No condition fits this shift")
-	-- A group's weight is shared by its conditions.
-	local total = 0
+
+	-- Every department comes equally often, whatever its number of conditions.
+	local shares: { [string]: number } = {}
 	for _, condition in choices do
-		total += weights[condition.group] / sizes[condition.group]
+		shares[condition.department] = (shares[condition.department] or 0) + (condition.share or 1)
+	end
+	local total = 0
+	for _ in shares do
+		total += 1
 	end
 	local roll = generator:NextNumber(0, total)
 	for _, condition in choices do
-		roll -= weights[condition.group] / sizes[condition.group]
+		roll -= (condition.share or 1) / shares[condition.department]
 		if roll <= 0 then
 			return condition
 		end
@@ -112,10 +138,12 @@ function CaseGenerator.patient(
 		weight = math.clamp(age * 2 + 8 - generator:NextInteger(0, 3), 5, 29)
 	end
 	local answers = {}
-	for id, text in Choices.defaultAnswers :: any do
+	for id, text in Choices.defaultAnswers do
 		local own = condition.answers[id]
 		answers[id] = if own then pick(generator, own) else text
 	end
+	local normal = Choices.normal
+	local pressure = condition.pressure or if condition.child then normal.childPressure else normal.pressure
 	return {
 		condition = condition,
 		name = pick(generator, free),
@@ -130,16 +158,20 @@ function CaseGenerator.patient(
 		breaths = whole(generator, condition.breaths),
 		pulse = whole(generator, condition.pulse),
 		oxygen = whole(generator, condition.oxygen),
+		systolic = whole(generator, pressure[1]),
+		diastolic = whole(generator, pressure[2]),
+		glucose = whole(generator, condition.glucose or normal.glucose),
 	}
 end
 
 function CaseGenerator.next(
 	shift: ClinicConfig.Shift,
+	departments: { string },
 	recent: { string },
 	generator: Generator,
 	names: { string }?
 ): Case
-	local condition = CaseGenerator.condition(shift.weights, recent, generator)
+	local condition = CaseGenerator.condition(shift.urgent, departments, recent, generator)
 	return CaseGenerator.patient(condition, generator, names)
 end
 

@@ -1,5 +1,6 @@
 -- Plays clinic shifts through the same prompts, clicks and buttons a player uses.
 
+local fs = require("@lune/fs")
 local task = require("@lune/task")
 
 local harness = require("./harness")
@@ -22,6 +23,7 @@ return function(test, equal)
 	local ClinicConfig = server.require(harness.Shared.Clinic.ClinicConfig)
 	local Dosing = server.require(harness.Shared.Clinic.Dosing)
 	local Choices = server.require(harness.Shared.Content.Clinic.Choices)
+	local Icons = server.require(harness.Shared.UI.Icons)
 	local Conditions = server.require(harness.Shared.Content.Clinic.Conditions)
 
 	server.run(harness.Server.Main)
@@ -80,9 +82,20 @@ return function(test, equal)
 		return gear ~= nil and gear:FindFirstChild(item) ~= nil
 	end
 
-	-- Finds the condition from what the server sent, by the patient's complaint.
+	local function chooseShift(shift, department)
+		press("department_" .. (department or "All"), "OsceGui")
+		press(shift, "OsceGui")
+		press("StartShift", "OsceGui")
+	end
+
+	-- Finds the condition from what the server sent, by the patient's complaint. The two
+	-- ankle injuries look alike, but only one of them cannot walk.
 	local function conditionNow()
+		local walk = snapshot().answers.walk
 		for _, condition in Conditions do
+			if walk and condition.answers.walk and condition.answers.walk[1].EN ~= walk.EN then
+				continue
+			end
 			for _, complaint in condition.complaints do
 				if complaint.EN == snapshot().patient.complaint.EN then
 					return condition
@@ -126,34 +139,51 @@ return function(test, equal)
 			press("ask_" .. question)
 			assert(snapshot().answers[question], question)
 		end
+		condition = conditionNow()
 		press("tab_orders")
 		for _, order in condition.needs do
 			press("order_" .. order)
 		end
 		press("CloseWindow")
 		for _, order in condition.needs do
-			local entry
-			for _, choice in Choices.orders do
-				entry = if choice.id == order then choice else entry
-			end
-			walkTo(entry.room)
-			pressE(room(entry.room).Furniture[order .. "Spot"])
+			local place = snapshot().orders[order].room
+			walkTo(place)
+			pressE(room(place).Furniture[order .. "Spot"])
 			if order == "Xray" then
 				assert(room("Radiology").Furniture.Lightbox:FindFirstChild("FilmGui"), "film on the wall")
 			end
 		end
 		harness.advance(ClinicConfig.labSeconds)
 		harness.settle(0.3)
-		local readings = snapshot().orders.Vitals.readings
+		local vitals = snapshot().orders.Vitals
 		walkTo(consult)
 		press("Chart", "ShiftHud")
-		assert(shows(`{readings.weight} kg`), "weight in the results")
+		if vitals then
+			assert(shows(`{vitals.readings.weight} kg`), "weight in the header")
+		end
+		for id, order in snapshot().orders do
+			if order.film or order.rhythm then
+				press("open_" .. id)
+				assert(screens.ShiftWindows:FindFirstChild("LightboxView", true), id)
+				press("CloseLightbox")
+			end
+		end
 		press("tab_treatment")
 		press("diagnosis_" .. condition.diagnosis)
 		press("therapy_" .. condition.therapy)
 		if condition.formula then
 			press("formula_" .. condition.formula)
-			press(`tablets_{Dosing.tablets(condition.formula, readings.weight)}`)
+			press(`tablets_{Dosing.tablets(condition.formula, vitals.readings.weight)}`)
+		elseif condition.steps then
+			for _, step in condition.steps do
+				press("step_" .. step)
+			end
+		else
+			for _, therapy in Choices.therapies do
+				if therapy.id == condition.therapy and therapy.plan then
+					press(`dose_{Dosing.correct(therapy.plan)}`)
+				end
+			end
 		end
 		press("Treat")
 		if condition.airborne then
@@ -192,7 +222,14 @@ return function(test, equal)
 
 	test("the menu starts a shift, and the pills show where it stands", function()
 		assert(shows("990 XP", "OsceGui"), "saved progress")
-		press("Morning", "OsceGui")
+		assert(shows("Mulai Shift", "OsceGui"), "the main button")
+		equal(screens.OsceGui:FindFirstChild("StartExam", true), nil)
+		-- Not open yet at this rank, so pressing it changes nothing.
+		equal(screens.OsceGui:FindFirstChild("department_Neuro", true).Active, false)
+		remotes.ClinicStart:FireServer("Morning", "Neuro")
+		harness.settle()
+		equal(received.ClinicState, nil)
+		chooseShift("Morning")
 		equal(snapshot().phase, "patient")
 		assert(shows("Pasien 1/5", "ShiftHud"), "patients")
 		assert(shows(`1/{#snapshot().stages} Pendaftaran`, "ShiftHud"), "stage")
@@ -237,14 +274,14 @@ return function(test, equal)
 	end)
 
 	test("a new character wears what the player had on, and leaving a shift takes it off", function()
-		press("Endless", "OsceGui")
+		chooseShift("Endless", "Lung")
 		-- Until someone comes who needs protection.
 		for _ = 1, 40 do
 			if snapshot().patient.airborne then
 				break
 			end
 			remotes.ClinicLeave:FireServer()
-			remotes.ClinicStart:FireServer("Endless")
+			remotes.ClinicStart:FireServer("Endless", "Lung")
 			harness.settle()
 		end
 		walkTo("Reception")
@@ -265,14 +302,91 @@ return function(test, equal)
 	end)
 
 	test("in Emergency the clock runs, and a lost patient ends in a summary", function()
-		press("Emergency", "OsceGui")
+		chooseShift("Emergency", "Tropical")
+		equal(snapshot().patient.department, "Tropical")
 		harness.settle(0.3)
-		assert(shows("⏱ 5:00", "ShiftHud") or shows("⏱ 4:5", "ShiftHud"), "clock")
+		assert(shows("5:00", "ShiftHud") or shows("4:5", "ShiftHud"), "clock")
 		harness.advance(301)
 		harness.settle(0.6)
 		equal(snapshot().phase, "summary")
 		equal(snapshot().card.lost, true)
 		assert(shows("Ditangani dokter lain"), "lost")
+	end)
+
+	test("a search looks through every department and keeps the page as it is", function()
+		press("GoOn")
+		walkTo("Reception")
+		pressE(building.ClinicReceptionSpot)
+		walkTo(snapshot().room)
+		press("Chart", "ShiftHud")
+		press("tab_treatment")
+		local windows = screens.ShiftWindows
+		local function visible(name)
+			return windows:FindFirstChild(name, true).Visible
+		end
+		equal(visible("diagnosis_Dengue"), true)
+		equal(visible("diagnosis_Stroke"), false)
+		local box = windows:FindFirstChild("Search", true)
+		box.Text = "STROKE"
+		harness.signal(box, "Changed:Text"):Fire()
+		equal(windows:FindFirstChild("Search", true), box)
+		equal(visible("diagnosis_Dengue"), false)
+		equal(visible("diagnosis_Stroke"), true)
+		press("filter_Neuro")
+		equal(windows:FindFirstChild("Search", true).Text, "")
+		equal(visible("diagnosis_BPPV"), true)
+		equal(visible("diagnosis_Dengue"), false)
+	end)
+
+	test("an icon shows its text until its picture has loaded", function()
+		local icon = Icons.new("heart", 24, harness.roblox.Color3.new(), {})
+		equal(icon.Badge.Visible, true)
+		assert(icon.Badge.Text ~= "", "badge")
+		icon.Picture.IsLoaded = true
+		harness.signal(icon.Picture, "Changed:IsLoaded"):Fire()
+		equal(icon.Badge.Visible, false)
+		for name, entry in Icons.registry do
+			assert(entry.badge ~= "" and entry.id > 0, name)
+		end
+	end)
+
+	test("a modelled accessory replaces the pieces built by code", function()
+		local storage = harness.game:GetService("ReplicatedStorage")
+		local assets = harness.roblox.Instance.new("Folder")
+		assets.Name = "Assets"
+		local gear = harness.roblox.Instance.new("Folder")
+		gear.Name = "Gear"
+		gear.Parent = assets
+		local model = harness.roblox.Instance.new("Accessory")
+		model.Name = "N95"
+		model.Parent = gear
+		assets.Parent = storage
+		local GearService = server.require(harness.Server.Services.GearService)
+		GearService.wear(player, { "N95" })
+		assert(character:FindFirstChild("ClinicGear_N95"), "worn")
+		equal(#character.ClinicGear.N95:GetChildren(), 0)
+		GearService.wear(player, {})
+		equal(character:FindFirstChild("ClinicGear_N95"), nil)
+		assets:Destroy()
+	end)
+
+	test("no text in the game uses emoji or symbols that Roblox may not draw", function()
+		local function check(folder)
+			for _, item in fs.readDir(folder) do
+				local path = `{folder}/{item}`
+				if fs.isDir(path) then
+					check(path)
+				else
+					for _, code in utf8.codes(fs.readFile(path)) do
+						local isSymbol = (code >= 0x2080 and code <= 0x209F)
+							or (code >= 0x2300 and code <= 0x2BFF)
+							or code >= 0x1F000
+						assert(not isSymbol, `{path}: U+{string.format("%X", code)}`)
+					end
+				end
+			end
+		end
+		check("src")
 	end)
 
 	test("the server gave no warnings", function()

@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Client = script.Parent.Parent
 local ClinicConfig = require(Shared.Clinic.ClinicConfig)
+local Icons = require(Shared.UI.Icons)
 local Locale = require(script.Parent.Locale)
 local Make = require(Client.UI.Make)
 local Progress = require(Shared.Clinic.Progress)
@@ -26,6 +27,7 @@ export type HUD = typeof(setmetatable(
 		fill: any,
 		coins: any,
 		shift: any,
+		lives: any,
 		streak: any,
 		goal: any,
 		stage: any,
@@ -81,6 +83,11 @@ local function chip(name: string, order: number, children: { any }): any
 	return frame
 end
 
+-- A number with its icon. The label inside is called "Label".
+local function counter(name: string, icon: string, color: Color3, order: number): any
+	return Make.tagged(icon, "", color, Theme.small, { Name = name, LayoutOrder = order })
+end
+
 function HUDController.new(root: any, actions: Actions): HUD
 	local rank = label("", { Name = "Rank", LayoutOrder = 1 })
 	local fill = Make.new("Frame", {
@@ -92,10 +99,11 @@ function HUDController.new(root: any, actions: Actions): HUD
 		BackgroundColor3 = Theme.line,
 		Size = UDim2.fromOffset(84, 8),
 	}, { Make.corner(Theme.pill), fill })
-	local coins = label("", { Name = "Coins", LayoutOrder = 3, TextColor3 = Theme.warnText })
+	local coins = counter("Coins", "coins", Theme.warnText, 3)
 	local shift = label("", { Name = "Patients", LayoutOrder = 1 })
-	local streak = label("", { Name = "Streak", LayoutOrder = 2, TextColor3 = Theme.warnText })
-	local clock = label("", { Name = "Clock", LayoutOrder = 3 })
+	local lives = counter("Lives", "heart", Theme.badText, 2)
+	local streak = counter("Streak", "flame", Theme.warnText, 3)
+	local clock = counter("Clock", "timer", Theme.ink, 4)
 
 	Make.new("Frame", {
 		Name = "Pills",
@@ -110,7 +118,7 @@ function HUDController.new(root: any, actions: Actions): HUD
 			HorizontalAlignment = Enum.HorizontalAlignment.Center,
 		}),
 		chip("PlayerPill", 1, { rank, track, coins }),
-		chip("ShiftPill", 2, { shift, streak, clock }),
+		chip("ShiftPill", 2, { shift, lives, streak, clock }),
 	})
 
 	local stage = Make.pill("", Theme.accentSoft, Theme.accent, { Name = "Stage", LayoutOrder = 1 })
@@ -144,15 +152,20 @@ function HUDController.new(root: any, actions: Actions): HUD
 		Parent = root,
 	}, { Make.list() })
 	local function dockButton(name: string, icon: string, order: number, onActivated: () -> ()): any
-		return Make.button(icon, nil, onActivated, {
+		local button = Make.button("", nil, onActivated, {
 			Name = name,
 			LayoutOrder = order,
 			Size = UDim2.fromOffset(52, 52),
-			TextSize = 24,
 			Parent = dock,
 		})
+		Icons.new(icon, 26, Theme.accent, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Parent = button,
+		})
+		return button
 	end
-	local chart = dockButton("Chart", "📋", 1, actions.chart)
+	local chart = dockButton("Chart", "chart", 1, actions.chart)
 	Make.new("Frame", {
 		Name = "Dot",
 		Visible = false,
@@ -162,8 +175,8 @@ function HUDController.new(root: any, actions: Actions): HUD
 		Size = UDim2.fromOffset(14, 14),
 		Parent = chart,
 	}, { Make.corner(Theme.pill) })
-	dockButton("ShiftLanguage", "🌐", 2, actions.language)
-	local leave = dockButton("LeaveShift", "🚪", 3, actions.leave)
+	dockButton("ShiftLanguage", "language", 2, actions.language)
+	local leave = dockButton("LeaveShift", "leave", 3, actions.leave)
 
 	return setmetatable({
 		root = root,
@@ -171,6 +184,7 @@ function HUDController.new(root: any, actions: Actions): HUD
 		fill = fill,
 		coins = coins,
 		shift = shift,
+		lives = lives,
 		streak = streak,
 		goal = goal,
 		stage = stage,
@@ -205,7 +219,7 @@ function HUDController.setProfile(self: HUD, profile: Profile)
 	self.rank.Text = Locale.pick(ClinicConfig.ranks[index].title)
 	Theme.play(self.fill, Theme.motion.fill, { Size = UDim2.fromScale(share, 1) })
 	if not before or profile.coins <= before.coins then
-		self.coins.Text = `🪙 {profile.coins}`
+		self.coins.Label.Text = `{profile.coins}`
 		return
 	end
 	floating(self, `+{profile.xp - before.xp} XP`, Theme.skyText, -260)
@@ -218,7 +232,7 @@ function HUDController.setProfile(self: HUD, profile: Profile)
 			if not shown or shown.coins ~= profile.coins then
 				return
 			end
-			self.coins.Text = `🪙 {math.floor(from + (profile.coins - from) * step / COUNT_STEPS + 0.5)}`
+			self.coins.Label.Text = `{math.floor(from + (profile.coins - from) * step / COUNT_STEPS + 0.5)}`
 			task.wait(0.03)
 		end
 	end)
@@ -227,8 +241,10 @@ end
 function HUDController.setSnapshot(self: HUD, snapshot: ShiftMachine.Snapshot, goalText: string)
 	self.shift.Text = if snapshot.total
 		then Locale.get("patientOf", snapshot.number, snapshot.total)
-		else Locale.get("patientLives", snapshot.number, snapshot.lives or 0)
-	self.streak.Text = `🔥 {snapshot.streak}`
+		else Locale.get("patientLives", snapshot.number)
+	self.lives.Visible = snapshot.lives ~= nil
+	self.lives.Label.Text = `{snapshot.lives or 0}`
+	self.streak.Label.Text = `{snapshot.streak}`
 	local stages = snapshot.stages
 	self.goal.Parent.Visible = stages ~= nil
 	if stages then
@@ -239,8 +255,13 @@ function HUDController.setSnapshot(self: HUD, snapshot: ShiftMachine.Snapshot, g
 end
 
 function HUDController.setClock(self: HUD, secondsLeft: number?)
-	self.clock.Text = if secondsLeft then `⏱ {Make.clock(secondsLeft)}` else ""
-	self.clock.TextColor3 = if secondsLeft and secondsLeft <= LOW_TIME then Theme.badText else Theme.ink
+	self.clock.Visible = secondsLeft ~= nil
+	if secondsLeft then
+		local color = if secondsLeft <= LOW_TIME then Theme.badText else Theme.ink
+		self.clock.Label.Text = Make.clock(secondsLeft)
+		self.clock.Label.TextColor3 = color
+		Icons.paint(self.clock.Icon, color)
+	end
 end
 
 function HUDController.setUnread(self: HUD, unread: boolean)

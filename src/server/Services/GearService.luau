@@ -3,16 +3,22 @@
 --
 -- The pieces are welded to the character on the server, so every player sees them and
 -- they follow all of Roblox's animations. The avatar's own hair, face, skin, clothes,
--- accessories, body shape and rig are never read, changed or removed.
+-- accessories, body shape and rig are never changed or removed.
+--
+-- If ReplicatedStorage/Assets/Gear holds an Accessory with the item's name ("Coat", "N95",
+-- "FaceShield", "Gloves"), a copy of it is worn instead of the pieces built by code. It may
+-- contain a MeshPart or layered clothing, and Roblox fits it to the avatar.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local GearBuilder = require(ReplicatedStorage.Shared.Gear.GearBuilder)
 local GearCatalog = require(ReplicatedStorage.Shared.Gear.GearCatalog)
 
 type Wearer = { items: { string }, title: string }
 
 local FOLDER = "ClinicGear"
 local COAT = "Coat"
+local TEMPLATE_PREFIX = "ClinicGear_"
 
 local GearService = {}
 
@@ -59,24 +65,8 @@ local function attach(character: Model, folder: Instance, piece: GearCatalog.Pie
 	end
 	-- Limb names such as "Head" exist on both rigs; only R6 has a part called Torso.
 	isR6 = isR6 or character:FindFirstChild("Torso") ~= nil
-	local scale = if isR6 and piece.r6Scale then piece.r6Scale else piece.scale
-	local at = if isR6 and piece.r6At then piece.r6At else piece.at or Vector3.zero
-	local turn = piece.turn or Vector3.zero
-
-	local part = Instance.new("Part")
-	part.Size = limb.Size * scale + (piece.add or Vector3.zero)
-	part.Color = piece.color
-	part.Material = Enum.Material.SmoothPlastic
-	part.Shape = piece.shape or Enum.PartType.Block
-	part.Transparency = piece.clear or 0
+	local part, offset = GearBuilder.build(piece, limb, isR6)
 	part.Anchored = false
-	part.CanCollide = false
-	part.CanQuery = false
-	part.CanTouch = false
-	part.Massless = true
-
-	local offset = CFrame.new(limb.Size / 2 * at + (piece.shift or Vector3.zero))
-		* CFrame.Angles(math.rad(turn.X), math.rad(turn.Y), math.rad(turn.Z))
 	part.CFrame = limb.CFrame * offset
 	local weld = Instance.new("Weld")
 	weld.Part0 = limb
@@ -87,7 +77,23 @@ local function attach(character: Model, folder: Instance, piece: GearCatalog.Pie
 	return part
 end
 
+local function template(name: string): Accessory?
+	local assets = ReplicatedStorage:FindFirstChild("Assets")
+	local folder = if assets then assets:FindFirstChild("Gear") else nil
+	local found = if folder then folder:FindFirstChild(name) else nil
+	return if found and found:IsA("Accessory") then found else nil
+end
+
 local function dress(player: Player, character: Model, name: string, pieces: { GearCatalog.Piece })
+	local model = template(name)
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local modelled = false
+	if model and humanoid then
+		local copy = model:Clone()
+		copy.Name = TEMPLATE_PREFIX .. name
+		humanoid:AddAccessory(copy)
+		modelled = true
+	end
 	local gear = character:FindFirstChild(FOLDER)
 	if not gear then
 		local created = Instance.new("Folder")
@@ -98,6 +104,10 @@ local function dress(player: Player, character: Model, name: string, pieces: { G
 	local folder = Instance.new("Folder")
 	folder.Name = name
 	for _, piece in pieces do
+		-- A modelled coat still gets the player's own name badge.
+		if modelled and not piece.badge then
+			continue
+		end
 		local part = attach(character, folder, piece)
 		if part and piece.badge then
 			part.Name = "NameBadge"
@@ -108,6 +118,10 @@ local function dress(player: Player, character: Model, name: string, pieces: { G
 end
 
 local function undress(character: Model, name: string)
+	local worn = character:FindFirstChild(TEMPLATE_PREFIX .. name)
+	if worn then
+		worn:Destroy()
+	end
 	local gear = character:FindFirstChild(FOLDER)
 	local folder = if gear then gear:FindFirstChild(name) else nil
 	if folder then
@@ -121,9 +135,9 @@ local function refresh(player: Player)
 	if not character then
 		return
 	end
-	local old = character:FindFirstChild(FOLDER)
-	if old then
-		old:Destroy()
+	undress(character, COAT)
+	for name in GearCatalog.items do
+		undress(character, name)
 	end
 	dress(player, character, COAT, GearCatalog.coat)
 	for _, item in wearerOf(player).items do

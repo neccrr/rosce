@@ -1,10 +1,13 @@
 --!strict
+-- The menu. Hospital shifts come first; the OSCE stations are behind their own tab.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local Client = script.Parent.Parent
+local Choices = require(Shared.Content.Clinic.Choices)
 local ClinicConfig = require(Shared.Clinic.ClinicConfig)
+local Icons = require(Shared.UI.Icons)
 local Locale = require(Client.Controllers.Locale)
 local Make = require(script.Parent.Make)
 local Progress = require(Shared.Clinic.Progress)
@@ -14,14 +17,20 @@ local Types = require(Shared.Types)
 export type Actions = {
 	practice: (station: string) -> (),
 	exam: () -> (),
-	shift: (id: string) -> (),
+	choose: (key: string, value: string?) -> (), -- a field of the choice
+	startShift: () -> (),
 	toggleLanguage: () -> (),
 	close: () -> (),
 }
 
-local SHIFT_COLORS = { Theme.accentSoft, Theme.badSoft, Theme.skySoft }
-local OSCE_TOP = 192 -- below the shifts
+-- `department` nil takes patients from every open department.
+export type Choice = { page: "shift" | "academic", shift: string, department: string? }
+
+local SHIFT_ICONS: { [string]: string } = { Morning = "sun", Emergency = "siren", Endless = "infinity" }
+local TOP = 80 -- below the title
 local FOOTER = 26
+local CARD_ROWS = 3 -- two rows of departments and one of shifts
+local HEADINGS = 90 -- the two headings and the gaps between the rows
 
 local Lobby = {}
 
@@ -54,127 +63,159 @@ local function stationButton(index: number, station: any, state: Types.LobbyStat
 	return button
 end
 
-local function shiftButtons(parent: Instance, actions: Actions)
-	Make.text(Locale.get("clinic"), {
-		Font = Theme.bold,
-		TextSize = Theme.heading,
-		Position = UDim2.fromOffset(0, 76),
-		Parent = parent,
-	})
-	local row = Make.new("Frame", {
-		Name = "Shifts",
-		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(0, 104),
-		Size = UDim2.new(1, 0, 0, 72),
-		Parent = parent,
-	}, { Make.list({ FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 10) }) })
-	for index, shift in ClinicConfig.shifts do
-		local count = shift.patients or shift.maxLost or 0
-		local button = Make.button("", nil, function()
-			actions.shift(shift.id)
-		end, {
-			Name = shift.id,
-			LayoutOrder = index,
-			BackgroundColor3 = SHIFT_COLORS[index],
-			Size = UDim2.new(1 / #ClinicConfig.shifts, -7, 1, 0),
-			Parent = row,
-		})
-		Make.new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = button }, {
-			Make.padding(14, 9),
-			Make.list({ Padding = UDim.new(0, 2), VerticalAlignment = Enum.VerticalAlignment.Center }),
-			Make.text(Locale.get("shift_" .. shift.id), { Font = Theme.bold, LayoutOrder = 1 }),
-			Make.text(Locale.get("shiftInfo_" .. shift.id, count), {
-				TextSize = Theme.small,
-				TextColor3 = Theme.muted,
-				LayoutOrder = 2,
-			}),
-		})
+-- A card to choose: an icon, a title and a line below it.
+local function choiceCard(
+	icon: string,
+	title: string,
+	detail: string,
+	chosen: boolean,
+	onActivated: (() -> ())?,
+	props: { [string]: any }
+): any
+	local open = onActivated ~= nil
+	local color = if not open then Theme.muted elseif chosen then Theme.accent else Theme.sky
+	local settings: { [string]: any } = {
+		BackgroundColor3 = if not open
+			then Theme.raised
+			elseif chosen then Theme.accentSoft
+			else Theme.surface,
+	}
+	for name, value in props do
+		settings[name] = value
 	end
+	local button = Make.button("", nil, onActivated, settings)
+	if chosen then
+		local stroke = button:FindFirstChildOfClass("UIStroke")
+		stroke.Color = Theme.accent
+		stroke.Thickness = 2.5
+	end
+	Icons.new(if open then icon else "lock", 32, color, {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 14, 0.5, 0),
+		Parent = button,
+	})
+	Make.new("Frame", {
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(58, 0),
+		Size = UDim2.new(1, -66, 1, 0),
+		Parent = button,
+	}, {
+		Make.list({ Padding = UDim.new(0, 2), VerticalAlignment = Enum.VerticalAlignment.Center }),
+		Make.text(title, {
+			Font = Theme.bold,
+			TextColor3 = if open then Theme.ink else Theme.muted,
+			LayoutOrder = 1,
+		}),
+		Make.text(detail, { TextSize = 14, TextColor3 = Theme.muted, LayoutOrder = 2 }),
+	})
+	return button
 end
 
-function Lobby.render(
-	parent: Instance,
-	state: Types.LobbyState?,
-	profile: { xp: number, coins: number }?,
-	actions: Actions
-)
-	local panel = Make.panel({
-		Name = "Lobby",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.new(1, -40, 1, -24),
+-- `rows` rows of cards. Together the grids fill the page, so there is no empty space and no
+-- scrolling, also on a phone.
+local function cardGrid(parent: Instance, name: string, rows: number, order: number): any
+	return Make.new("Frame", {
+		Name = name,
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, rows / CARD_ROWS, -HEADINGS * rows / CARD_ROWS),
+		LayoutOrder = order,
 		Parent = parent,
 	}, {
-		Make.new("UISizeConstraint", { MaxSize = Vector2.new(940, 660) }),
-		Make.padding(24, 20),
+		Make.new("UIGridLayout", {
+			CellSize = UDim2.new(1 / 3, -7, 1 / rows, -10 * (rows - 1) / rows),
+			CellPadding = UDim2.fromOffset(10, 10),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
 	})
+end
 
-	Make.text(Locale.get("appTitle"), {
-		Font = Theme.bold,
-		TextSize = Theme.title,
-		Size = UDim2.new(1, -310, 0, 40),
-		AutomaticSize = Enum.AutomaticSize.None,
-		Parent = panel,
+local function shiftPage(page: Instance, departments: { string }, choice: Choice, actions: Actions)
+	local list = Make.new("Frame", {
+		Name = "ShiftPage",
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 1, -74),
+		Parent = page,
+	}, {
+		Make.list(),
+		Make.text(Locale.get("chooseDepartment"), {
+			Font = Theme.bold,
+			TextSize = Theme.heading,
+			LayoutOrder = 1,
+		}),
+		Make.text(Locale.get("chooseShift"), {
+			Font = Theme.bold,
+			TextSize = Theme.heading,
+			LayoutOrder = 3,
+		}),
 	})
-	local subtitle = Locale.get("appSubtitle")
-	if profile then
-		local rank = Progress.rank(profile.xp)
-		subtitle =
-			Locale.get("rankLine", Locale.pick(ClinicConfig.ranks[rank].title), profile.xp, profile.coins)
+	local cards = cardGrid(list, "Departments", 2, 2)
+	choiceCard(
+		"hospital",
+		Locale.get("everyDepartment"),
+		Locale.get("openDepartments", #departments, #Choices.departments),
+		choice.department == nil,
+		function()
+			actions.choose("department", nil)
+		end,
+		{ Name = "department_All", LayoutOrder = 0 }
+	).Parent =
+		cards
+	for index, department in Choices.departments do
+		local open = table.find(departments, department.id) ~= nil
+		local rank = ClinicConfig.ranks[(ClinicConfig.departmentRank :: any)[department.id]]
+		choiceCard(
+			department.icon,
+			Locale.pick(department.name),
+			if open
+				then Locale.pick(department.info)
+				else Locale.get("opensAt", Locale.pick(rank.title), rank.xp),
+			choice.department == department.id,
+			if open
+				then function()
+					actions.choose("department", department.id)
+				end
+				else nil,
+			{ Name = "department_" .. department.id, LayoutOrder = index }
+		).Parent =
+			cards
 	end
-	Make.text(subtitle, {
-		TextColor3 = Theme.muted,
-		Position = UDim2.fromOffset(0, 42),
-		Size = UDim2.new(1, -310, 0, 22),
-		AutomaticSize = Enum.AutomaticSize.None,
-		Parent = panel,
-	})
-	Make.button(Locale.get("switchLanguage"), nil, actions.toggleLanguage, {
-		Name = "Language",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.fromOffset(180, 44),
-		Parent = panel,
-	})
-	Make.button(Locale.get("close"), nil, actions.close, {
-		Name = "Close",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -188, 0, 0),
-		Size = UDim2.fromOffset(100, 44),
-		Parent = panel,
-	})
-
-	if not state then
-		Make.text(Locale.get("loading"), { Position = UDim2.fromOffset(0, 90), Parent = panel })
-		return
+	local shifts = cardGrid(list, "Shifts", 1, 4)
+	for index, shift in ClinicConfig.shifts do
+		choiceCard(
+			SHIFT_ICONS[shift.id],
+			Locale.get("shift_" .. shift.id),
+			Locale.get("shiftInfo_" .. shift.id, shift.patients or shift.maxLost or 0),
+			choice.shift == shift.id,
+			function()
+				actions.choose("shift", shift.id)
+			end,
+			{ Name = shift.id, LayoutOrder = index }
+		).Parent =
+			shifts
 	end
-
-	shiftButtons(panel, actions)
-	Make.text(Locale.get("disclaimer"), {
-		Name = "Disclaimer",
-		TextSize = 14,
-		TextColor3 = Theme.muted,
-		AutomaticSize = Enum.AutomaticSize.None,
-		TextYAlignment = Enum.TextYAlignment.Bottom,
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.new(1, 0, 0, FOOTER),
-		Parent = panel,
+	Make.iconButton("play", Locale.get("startShift"), "primary", actions.startShift, {
+		Name = "StartShift",
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.fromScale(1, 1),
+		Size = UDim2.new(0.5, 0, 0, 58),
+		TextSize = 22,
+		Parent = page,
 	})
+end
 
+local function academicPage(page: Instance, state: Types.LobbyState, actions: Actions)
 	-- Practice: one button per station.
 	local practice = Make.scroll({
 		Name = "Practice",
-		Position = UDim2.fromOffset(0, OSCE_TOP),
-		Size = UDim2.new(0.62, -12, 1, -OSCE_TOP - FOOTER),
-		Parent = panel,
+		Size = UDim2.new(0.62, -12, 1, 0),
+		Parent = page,
 	}, {
 		Make.text(Locale.get("osce"), { Font = Theme.bold, TextSize = Theme.heading, LayoutOrder = 1 }),
 		Make.text(Locale.get("practiceInfo"), { TextColor3 = Theme.muted, LayoutOrder = 2 }),
 	})
 	local grid = Make.stack({ LayoutOrder = 3, Parent = practice }, {
 		Make.new("UIGridLayout", {
-			CellSize = UDim2.new(0.5, -5, 0, 64),
+			CellSize = UDim2.new(0.5, -5, 0, 78),
 			CellPadding = UDim2.fromOffset(10, 10),
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
@@ -188,9 +229,9 @@ function Lobby.render(
 		Name = "Exam",
 		BackgroundColor3 = Theme.accentSoft,
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, 0, 0, OSCE_TOP),
-		Size = UDim2.new(0.38, -12, 1, -OSCE_TOP - FOOTER),
-		Parent = panel,
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.new(0.38, -12, 1, 0),
+		Parent = page,
 	}, {
 		Make.corner(),
 		Make.padding(18),
@@ -211,6 +252,105 @@ function Lobby.render(
 				LayoutOrder = 4,
 			}),
 	})
+end
+
+function Lobby.render(
+	parent: Instance,
+	state: Types.LobbyState?,
+	profile: { xp: number, coins: number }?,
+	departments: { string }, -- the open ones
+	choice: Choice,
+	actions: Actions
+)
+	local panel = Make.panel({
+		Name = "Lobby",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, -40, 1, -24),
+		Parent = parent,
+	}, {
+		Make.new("UISizeConstraint", { MaxSize = Vector2.new(940, 660) }),
+		Make.padding(24, 20),
+	})
+
+	Make.text(Locale.get("appTitle"), {
+		Font = Theme.bold,
+		TextSize = Theme.title,
+		Size = UDim2.new(1, -430, 0, 40),
+		AutomaticSize = Enum.AutomaticSize.None,
+		Parent = panel,
+	})
+	local subtitle = Locale.get("appSubtitle")
+	if profile then
+		local rank = Progress.rank(profile.xp)
+		subtitle =
+			Locale.get("rankLine", Locale.pick(ClinicConfig.ranks[rank].title), profile.xp, profile.coins)
+	end
+	Make.text(subtitle, {
+		TextColor3 = Theme.muted,
+		Position = UDim2.fromOffset(0, 42),
+		Size = UDim2.new(1, -430, 0, 22),
+		AutomaticSize = Enum.AutomaticSize.None,
+		Parent = panel,
+	})
+	-- The academic mode is one quiet button; everything else is about the shift.
+	local isAcademic = choice.page == "academic"
+	Make.iconButton(
+		if isAcademic then "hospital" else "academic",
+		Locale.get(if isAcademic then "clinic" else "academicMode"),
+		nil,
+		function()
+			actions.choose("page", if isAcademic then "shift" else "academic")
+		end,
+		{
+			Name = "SwitchPage",
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -188, 0, 0),
+			Size = UDim2.fromOffset(230, 44),
+			TextSize = Theme.small,
+			TextColor3 = Theme.muted,
+			Parent = panel,
+		}
+	)
+	Make.button(Locale.get("switchLanguage"), nil, actions.toggleLanguage, {
+		Name = "Language",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -52, 0, 0),
+		Size = UDim2.fromOffset(128, 44),
+		TextSize = Theme.small,
+		Parent = panel,
+	})
+	Make.closeButton(panel, actions.close).Name = "Close"
+
+	if not state then
+		Make.text(Locale.get("loading"), { Position = UDim2.fromOffset(0, 90), Parent = panel })
+		return
+	end
+
+	Make.text(Locale.get("disclaimer"), {
+		Name = "Disclaimer",
+		TextSize = 14,
+		TextColor3 = Theme.muted,
+		AutomaticSize = Enum.AutomaticSize.None,
+		TextYAlignment = if isAcademic then Enum.TextYAlignment.Bottom else Enum.TextYAlignment.Center,
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = if isAcademic then UDim2.new(1, 0, 0, FOOTER) else UDim2.new(0.5, -20, 0, 58),
+		Parent = panel,
+	})
+
+	local page = Make.new("Frame", {
+		Name = "Page",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(0, TOP),
+		Size = UDim2.new(1, 0, 1, if isAcademic then -TOP - FOOTER - 8 else -TOP),
+		Parent = panel,
+	})
+	if isAcademic then
+		academicPage(page, state, actions)
+	else
+		shiftPage(page, departments, choice, actions)
+	end
 end
 
 return Lobby

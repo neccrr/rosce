@@ -152,6 +152,12 @@ end)
 method("DataModel", "BindToClose", function(_, callback)
 	harness.onClose = callback
 end)
+method("RunService", "IsStudio", function()
+	return false
+end)
+method("Humanoid", "AddAccessory", function(humanoid, accessory)
+	accessory.Parent = humanoid.Parent
+end)
 method("PhysicsService", "RegisterCollisionGroup", function() end)
 method("PhysicsService", "CollisionGroupSetCollidable", function() end)
 -- Nothing is laid out here, so interface elements get a fixed size.
@@ -161,6 +167,9 @@ local InstanceLibrary = {
 		if instance:IsA("GuiBase2d") then
 			instance.AbsoluteSize = roblox.Vector2.new(1280, 720)
 			instance.AbsolutePosition = roblox.Vector2.zero
+		end
+		if className == "ImageLabel" then
+			instance.IsLoaded = false
 		end
 		return instance
 	end,
