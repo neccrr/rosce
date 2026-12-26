@@ -109,7 +109,7 @@ local sounds: { [string]: Sound } = {
 		bus = "SFX",
 		notes = {
 			{ id = "SWITCH3", volume = 0.3, speed = 0.6 },
-			{ id = "action_falling", volume = 0.1, speed = 1.6 },
+			{ id = "action_get_up", volume = 0.14, speed = 0.7, after = 0.05 },
 			{ id = "collide", volume = 0.14, speed = 1.2, after = 0.5 },
 		},
 	},

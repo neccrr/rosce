@@ -10,11 +10,12 @@ export type Zone = { color: Color3, brightness: number, range: number }
 
 local LightingRig = {}
 
--- The lamps of each part of the building.
+-- The lamps of each part of the building. Several of them reach every spot, and their
+-- light adds up, so each one is weak.
 LightingRig.zones = {
-	Reception = { color = rgb(255, 246, 232), brightness = 0.55, range = 26 },
-	Corridor = { color = rgb(255, 250, 242), brightness = 0.45, range = 22 },
-	Clinical = { color = rgb(242, 250, 255), brightness = 0.55, range = 22 },
+	Reception = { color = rgb(255, 246, 232), brightness = 0.2, range = 26 },
+	Corridor = { color = rgb(255, 250, 242), brightness = 0.17, range = 22 },
+	Clinical = { color = rgb(242, 250, 255), brightness = 0.2, range = 22 },
 } :: { [string]: Zone }
 
 local SETTINGS: { [string]: any } = {
