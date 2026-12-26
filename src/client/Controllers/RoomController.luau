@@ -1,6 +1,6 @@
 --!strict
 -- Connects the hospital to this player: clickable equipment, "press E" prompts, and
--- the sign that shows the way to a room.
+-- the way to a room.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
@@ -8,7 +8,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
 local Layout = require(Shared.Body.Layout)
-local Theme = require(script.Parent.Parent.UI.UITheme)
+local WayfinderController = require(script.Parent.WayfinderController)
 
 export type Prompt = { action: string, object: string }
 
@@ -17,7 +17,6 @@ local PROMPT_DISTANCE = 8
 local RoomController = {}
 
 local prompts: { [string]: ProximityPrompt } = {}
-local guide: Part? = nil
 
 function RoomController.building(): Instance
 	return Workspace:WaitForChild("OsceWorld"):WaitForChild("Building")
@@ -114,49 +113,26 @@ function RoomController.doorstep(room: Instance): CFrame
 	return frame * CFrame.new(0, 0.12, -Layout.room.Z / 2 - 2)
 end
 
+-- The floor in front of the spot with this name in a room, or outside the room's door.
+function RoomController.spot(room: Instance, name: string): CFrame
+	for _, part in room:WaitForChild("Furniture"):GetChildren() do
+		if part:IsA("BasePart") and part:GetAttribute("Place") == name then
+			return part.CFrame
+		end
+	end
+	return RoomController.doorstep(room)
+end
+
 function RoomController.guideTo(station: string?, text: string)
 	RoomController.guideAt(
-		if station then RoomController.doorstep(RoomController.room(station)) else nil,
+		if station then RoomController.spot(RoomController.room(station), "Examiner") else nil,
 		text
 	)
 end
 
--- A mark on the floor with a sign that can be seen through walls. `nil` removes it.
+-- Shows the way to a place from wherever the player walks. `nil` puts the guide away.
 function RoomController.guideAt(place: CFrame?, text: string)
-	if guide then
-		guide:Destroy()
-		guide = nil
-	end
-	if not place then
-		return
-	end
-	local part = Instance.new("Part")
-	part.Name = "Guide"
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanQuery = false
-	part.Transparency = 0.55
-	part.Material = Enum.Material.Neon
-	part.Color = Theme.warn
-	part.Size = Vector3.new(Layout.doorWidth, 0.2, 3)
-	part.CFrame = place
-	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromOffset(300, 40)
-	gui.StudsOffset = Vector3.new(0, 6, 0)
-	gui.AlwaysOnTop = true
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundColor3 = Theme.surface
-	label.TextColor3 = Theme.ink
-	label.Font = Theme.bold
-	label.TextSize = 18
-	label.TextWrapped = true
-	label.Text = text
-	label.Parent = gui
-	Theme.corner(label, Theme.pill)
-	gui.Parent = part
-	part.Parent = Workspace
-	guide = part
+	WayfinderController.point(if place then place.Position * Vector3.new(1, 0, 1) else nil, text)
 end
 
 return RoomController

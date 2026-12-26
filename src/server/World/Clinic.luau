@@ -35,6 +35,10 @@ local BACK_WALL = 11.55
 local function consult()
 	local desk = ClinicLayout.desk
 	kit.table4(desk, v(6, 2.6, 2.6), colors.wood)
+	kit.solid("Drawers", v(1.5, 2, 2), desk * at(2, 1.2, 0), colors.wood)
+	for index = 0, 2 do
+		kit.decor("DrawerHandle", v(0.6, 0.08, 0.08), desk * at(2, 0.6 + index * 0.62, -1.04), colors.steel)
+	end
 	kit.decor("Keyboard", v(1.4, 0.08, 0.5), desk * at(1.2, 2.66, -0.6), colors.steel)
 	kit.column("MonitorStand", 0.25, 0.7, desk * at(1.2, 2.95, 0.4), colors.steel)
 	screen(desk * at(1.2, 3.7, 0.3), v(2, 1.2, 0.12), { "Chart Pasien" })
@@ -47,11 +51,14 @@ local function consult()
 
 	-- An examination couch along the wall.
 	local couch = ClinicLayout.couch
-	kit.solid("CouchBase", v(3, 1.6, 7), couch * at(0, 0.8, 0), colors.paper)
-	kit.solid("Couch", v(3.2, 0.5, 7.4), couch * at(0, 1.85, 0), colors.mattress)
-	kit.decor("Pillow", v(2.2, 0.3, 1.2), couch * at(0, 2.2, 2.8), colors.sheet)
+	kit.couch(couch)
+	-- A lamp on the wall above it, and the blood pressure gauge.
+	kit.decor("LampArm", v(1.4, 0.12, 0.12), at(12, 8, 6), colors.steel)
+	kit.column("LampHead", 1.1, 0.3, at(11.3, 7.9, 6), colors.paper)
+	kit.decor("GaugePlate", v(0.1, 1.2, 1), at(12.6, 5.4, 2.4), colors.paper)
+	kit.decor("Gauge", v(0.12, 0.7, 0.7), at(12.55, 5.5, 2.4), colors.dark)
 	kit.spot("Exam", couch * at(-1.9, 3.2, -1))
-	kit.solid("Cabinet", v(1.6, 5, 4), at(-11.8, 2.5, 6), colors.wood)
+	kit.cabinet(at(-11.8, 0, 5.4) * CFrame.Angles(0, math.rad(-90), 0), v(4, 5, 1.6), colors.wood)
 	-- Outside, beside the door: who has this room.
 	kit.decor("OwnerPlate", v(5, 1.3, 0.12), at(7, 6.2, -12.4), colors.dark)
 	kit.spot("Claim", at(5.6, 4, -13.4))
@@ -66,7 +73,8 @@ local GEAR: { { name: string, size: Vector3, color: Color3, label: string } } = 
 
 local function decontamination()
 	local bench = at(-3, 0, 6)
-	kit.table4(bench, v(9.6, 3, 2.8), colors.aisle)
+	kit.table4(bench, v(9.6, 3, 2.8), colors.steel)
+	kit.cabinet(at(-11.6, 0, 6) * CFrame.Angles(0, math.rad(-90), 0), v(5, 6.4, 1.8), colors.paper)
 	for index, item in GEAR do
 		local x = (2 - index) * 2.9
 		local place = bench * at(x, 3.02 + item.size.Y / 2, 0.3)
@@ -78,7 +86,7 @@ local function decontamination()
 	kit.handWashing()
 	kit.column("WasteBin", 1.7, 2.4, at(5, 1.2, 9.6), YELLOW)
 	poster(
-		at(-3, 7, BACK_WALL),
+		at(2, 7, BACK_WALL),
 		colors.trim,
 		{ "APD: N95, wajah, sarung tangan", "Lepas dengan urutan terbalik" }
 	)
@@ -127,7 +135,12 @@ end
 
 local function laboratory()
 	local bench = at(0, 0, 8)
-	kit.table4(bench, v(14, 3, 3), colors.paper)
+	kit.table4(bench, v(14, 3, 3), colors.stone)
+	for _, x in { -5, 0, 5 } do
+		kit.solid("BenchCabinet", v(3.6, 2.4, 2.4), bench * at(x, 1.35, 0.2), colors.paper)
+		kit.decor("BenchHandle", v(1, 0.1, 0.08), bench * at(x, 2.2, -1.06), colors.steel)
+	end
+	kit.cabinet(at(10.6, 0, 10), v(3, 6.6, 2.2), colors.steel) -- the refrigerator for samples
 	-- The molecular test machine, with four slots.
 	kit.solid("Analyser", v(3.4, 2.4, 2), bench * at(-2.6, 4.2, 0.2), colors.sheet)
 	for index = 1, 4 do
@@ -186,9 +199,7 @@ local function vitals()
 	kit.spot("Vitals", cart * at(0, 3.4, -0.7))
 	-- The ECG couch and its machine.
 	local couch = ClinicLayout.ecgCouch
-	kit.solid("CouchBase", v(3, 1.6, 7), couch * at(0, 0.8, 0), colors.paper)
-	kit.solid("Couch", v(3.2, 0.5, 7.4), couch * at(0, 1.85, 0), colors.mattress)
-	kit.decor("Pillow", v(2.2, 0.3, 1.2), couch * at(0, 2.2, 2.8), colors.sheet)
+	kit.couch(couch)
 	kit.solid("EcgCart", v(1.4, 2.9, 1.2), couch * at(-2.7, 1.45, 2.2), colors.steel)
 	local paper = kit.decor("EcgScreen", v(1.4, 1, 0.12), couch * at(-2.7, 3.5, 2.2), colors.paper)
 	Build.sign(paper, { "EKG" }, Color3.fromRGB(220, 80, 90))

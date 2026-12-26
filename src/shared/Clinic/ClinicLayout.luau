@@ -38,7 +38,10 @@ for _, bench in BENCHES do
 		table.insert(ClinicLayout.seats, bench * CFrame.new(x, 1.45, -0.1))
 	end
 end
-ClinicLayout.entrance = Vector3.new(-19.5, 0, 15.2)
+-- The middle of the sliding doors, and where patients appear, on the path outside.
+ClinicLayout.entranceDoor = Vector3.new(-19.5, 0, Layout.reception.Y)
+ClinicLayout.entrance = Vector3.new(-19.5, 0, 25)
+ClinicLayout.foyer = Vector3.new(-19.5, 0, 9.8)
 
 export type Spot = { shape: string, frame: CFrame, way: { Vector3 } }
 

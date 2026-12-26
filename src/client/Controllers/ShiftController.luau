@@ -17,6 +17,7 @@ local Make = require(Client.UI.Make)
 local TabletUI = require(Client.UI.TabletUI)
 local PanelController = require(script.Parent.PanelController)
 local PatientActors = require(script.Parent.PatientActors)
+local Progress = require(Shared.Clinic.Progress)
 local Remotes = require(Shared.Remotes)
 local RoomController = require(script.Parent.RoomController)
 local ShiftMachine = require(Shared.Clinic.ShiftMachine)
@@ -24,6 +25,7 @@ local ShiftResults = require(Client.UI.ShiftResults)
 
 local CONFIRM_SECONDS = 3
 local TEST_SECONDS = 1.2 -- how long E is held to do a test
+local TEST_SOUNDS: { [string]: string } = { Xray = "xray", Ecg = "ecg" }
 
 local ShiftController = {}
 
@@ -70,7 +72,7 @@ end
 
 local function setOpen(window: string?)
 	open = window
-	AudioController.play("open")
+	AudioController.play(if window then "open" else "close")
 	if window == "tablet" then
 		unread = false
 	end
@@ -82,6 +84,9 @@ local tabletActions: TabletUI.Actions = {
 		setOpen(nil)
 	end,
 	change = function(key, value)
+		if key == "tab" and draft.tab ~= value then
+			AudioController.play("tab")
+		end
 		(draft :: any)[key] = value
 		render()
 	end,
@@ -182,9 +187,10 @@ local function updateGuide()
 	elseif goal.place == "Reception" then
 		local spot = RoomController.building():WaitForChild("ClinicReceptionSpot") :: BasePart
 		local place = spot.CFrame.Position
-		RoomController.guideAt(CFrame.new(place.X, 0.12, place.Z + 3), Locale.get("receptionist"))
+		RoomController.guideAt(CFrame.new(place.X, 0, place.Z + 3), Locale.get("receptionist"))
 	else
-		RoomController.guideAt(RoomController.doorstep(roomOf(goal.place)), placeName(goal.place))
+		local name = goal.order or (if goal.place == "Decon" then "Decon" else "Consult")
+		RoomController.guideAt(RoomController.spot(roomOf(goal.place), name), placeName(goal.place))
 	end
 end
 
@@ -343,6 +349,31 @@ local function connectRooms()
 	end
 end
 
+-- The sounds of what changed between two snapshots of the same patient.
+local function playChanges(before: ShiftMachine.Snapshot, new: ShiftMachine.Snapshot)
+	if #new.worn ~= #before.worn then
+		AudioController.play("gear")
+	elseif new.washed and not before.washed then
+		AudioController.play("wash")
+	end
+	for id, order in new.orders do
+		local old = before.orders[id]
+		if not old then
+			AudioController.play("paper")
+		elseif order.status == "processing" and old.status ~= "processing" and TEST_SOUNDS[id] then
+			AudioController.play(TEST_SOUNDS[id])
+		end
+	end
+	local card = new.card
+	if card and not before.card then
+		if card.cured then
+			AudioController.streak(card.streak)
+		else
+			AudioController.play("bad")
+		end
+	end
+end
+
 local function onState(new: ShiftMachine.Snapshot?, outcome: ShiftMachine.Outcome?)
 	local before = snapshot
 	snapshot = new
@@ -352,7 +383,11 @@ local function onState(new: ShiftMachine.Snapshot?, outcome: ShiftMachine.Outcom
 		scrolls = {}
 		unread = false
 	end
+	if new and before and new.report and not before.report then
+		AudioController.play(if new.report.grade == "S" then "fanfare" else "good")
+	end
 	if new and before and before.number == new.number then
+		playChanges(before, new)
 		if countResults(new) > countResults(before) then
 			unread = open ~= "tablet"
 			draft.tab = "orders"
@@ -416,7 +451,8 @@ function ShiftController.start(onActive: (boolean) -> (), onProfile: () -> ())
 
 	Remotes.get("ClinicProfile").OnClientEvent:Connect(function(new, open)
 		if profile and new.xp > profile.xp then
-			AudioController.play("coins")
+			local isPromoted = Progress.rank(new.xp) > Progress.rank(profile.xp)
+			AudioController.play(if isPromoted then "fanfare" else "coins")
 		end
 		profile = new
 		departments = open

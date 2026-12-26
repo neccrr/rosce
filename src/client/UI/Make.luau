@@ -121,6 +121,9 @@ function Make.button(text: string, style: string?, onActivated: (() -> ())?, pro
 	)
 	if onActivated then
 		Theme.bounce(button)
+		button.MouseEnter:Connect(function()
+			AudioController.play("hover")
+		end)
 		button.Activated:Connect(function()
 			AudioController.play("click")
 			onActivated()

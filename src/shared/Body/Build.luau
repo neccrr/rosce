@@ -12,7 +12,7 @@ Build.colors = {
 	wood = Color3.fromRGB(190, 150, 110),
 	leaf = Color3.fromRGB(74, 140, 92),
 	sheet = Color3.fromRGB(236, 243, 247),
-	mattress = Color3.fromRGB(120, 176, 196),
+	mattress = Color3.fromRGB(104, 164, 182),
 	red = Color3.fromRGB(200, 60, 56),
 	vest = Color3.fromRGB(244, 244, 240),
 	wall = Color3.fromRGB(245, 247, 248),
@@ -26,7 +26,41 @@ Build.colors = {
 	gown = Color3.fromRGB(150, 190, 214),
 	coat = Color3.fromRGB(250, 250, 250),
 	trousers = Color3.fromRGB(70, 88, 110),
+	frame = Color3.fromRGB(58, 74, 88),
+	stone = Color3.fromRGB(214, 210, 202),
+	linen = Color3.fromRGB(232, 226, 214),
+	rug = Color3.fromRGB(150, 184, 180),
+	lawn = Color3.fromRGB(112, 158, 88),
+	bark = Color3.fromRGB(112, 84, 62),
+	night = Color3.fromRGB(14, 24, 34),
+	screen = Color3.fromRGB(125, 211, 252),
+	-- The colour of a part of the hospital: on its floor, door and signs.
+	teal = Color3.fromRGB(13, 148, 136),
+	blue = Color3.fromRGB(14, 116, 190),
+	amber = Color3.fromRGB(217, 119, 6),
 }
+
+-- What each colour is made of. Everything else is smooth plastic.
+local MATERIALS: { [string]: Enum.Material } = {}
+local madeOf: { [string]: Enum.Material } = {
+	floor = Enum.Material.CeramicTiles,
+	aisle = Enum.Material.Marble,
+	ceiling = Enum.Material.Plaster,
+	glass = Enum.Material.Glass,
+	wood = Enum.Material.WoodPlanks,
+	leaf = Enum.Material.LeafyGrass,
+	sheet = Enum.Material.Fabric,
+	mattress = Enum.Material.Leather,
+	steel = Enum.Material.Metal,
+	stone = Enum.Material.Granite,
+	linen = Enum.Material.Fabric,
+	rug = Enum.Material.Carpet,
+	lawn = Enum.Material.Grass,
+	bark = Enum.Material.Wood,
+}
+for name, material in madeOf do
+	MATERIALS[(Build.colors :: any)[name]:ToHex()] = material
+end
 
 export type PartOptions = {
 	shape: Enum.PartType?,
@@ -50,12 +84,14 @@ function Build.part(
 	part.Size = size
 	part.CFrame = cframe
 	part.Color = color
-	part.Material = settings.material or Enum.Material.SmoothPlastic
+	part.Material = settings.material or MATERIALS[color:ToHex()] or Enum.Material.SmoothPlastic
 	part.TopSurface = Enum.SurfaceType.Smooth
 	part.BottomSurface = Enum.SurfaceType.Smooth
 	part.Shape = settings.shape or Enum.PartType.Block
 	part.Transparency = settings.transparency or 0
 	part.CanCollide = settings.collide ~= false
+	-- Small things cast no shadow, which keeps phones fast.
+	part.CastShadow = part.CanCollide and part.Transparency < 1
 	part.Parent = parent
 	return part
 end

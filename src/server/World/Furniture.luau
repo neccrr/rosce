@@ -63,7 +63,8 @@ end
 local function chair(frame: CFrame, color: Color3)
 	local seat = Layout.seat
 	solid("ChairSeat", Vector3.new(1.9, 0.25, 1.8), frame * CFrame.new(0, seat - 0.125, 0), color)
-	solid("ChairBack", Vector3.new(1.9, 1.9, 0.2), frame * CFrame.new(0, seat + 1.1, 0.85), color)
+	local back = frame * CFrame.new(0, seat + 1.15, 0.88) * CFrame.Angles(math.rad(5), 0, 0)
+	solid("ChairBack", Vector3.new(1.9, 1.8, 0.2), back, color)
 	for _, x in { 0.8, -0.8 } do
 		for _, z in { 0.75, -0.75 } do
 			local leg = Vector3.new(0.15, seat - 0.2, 0.15)
@@ -88,13 +89,18 @@ local function bed()
 	-- An open curtain in the corner.
 	for index = 0, 5 do
 		local x = if index % 2 == 0 then -12.3 else -12.05
-		decor("Curtain", Vector3.new(0.25, 8, 0.45), CFrame.new(x, 5, 9.2 + index * 0.42), colors.aisle)
+		decor("Curtain", Vector3.new(0.25, 8, 0.45), CFrame.new(x, 5, 9.2 + index * 0.42), colors.linen)
 	end
+	decor("CurtainRail", Vector3.new(0.12, 0.12, 9), CFrame.new(-12.2, 9.1, 7), colors.steel)
 end
 
 local function handWashing()
 	local frame = Layout.sink
-	solid("SinkCabinet", Vector3.new(3.2, 2.8, 1.9), frame * CFrame.new(0, 1.4, 0), colors.paper)
+	solid("SinkCabinet", Vector3.new(3.2, 2.6, 1.9), frame * CFrame.new(0, 1.3, 0), colors.wood)
+	decor("SinkCounter", Vector3.new(3.5, 0.2, 2.1), frame * CFrame.new(0, 2.7, 0), colors.stone)
+	local mirror = decor("Mirror", Vector3.new(2.4, 2.6, 0.08), frame * CFrame.new(0, 6, 0.95), colors.glass)
+	mirror.Reflectance = 0.3
+	decor("SplashBack", Vector3.new(3.4, 1.6, 0.06), frame * CFrame.new(0, 3.7, 0.96), colors.floor)
 	local basin = solid("Sink", Vector3.new(2.6, 0.25, 1.5), frame * CFrame.new(0, 2.9, -0.1), colors.steel)
 	clickable(basin, "Wash", "Sink")
 	decor("Water", Vector3.new(2, 0.06, 1), frame * CFrame.new(0, 3.05, -0.1), colors.glass)
@@ -244,6 +250,51 @@ local function examiner()
 	spot("Examiner", frame * CFrame.new(0, 3.6, -0.8))
 end
 
+-- An examination couch: metal frame, padded top, pillow and a roll of paper.
+local function couch(frame: CFrame)
+	solid("CouchBase", Vector3.new(2.6, 0.5, 6.6), frame * CFrame.new(0, 1.35, 0), colors.steel)
+	for _, x in { 1.1, -1.1 } do
+		for _, z in { 3, -3 } do
+			column("CouchLeg", 0.24, 1.1, frame * CFrame.new(x, 0.55, z), colors.steel)
+		end
+	end
+	decor("CouchShelf", Vector3.new(2.2, 0.12, 5.6), frame * CFrame.new(0, 0.5, 0), colors.frame)
+	solid("Couch", Vector3.new(3.2, 0.5, 7.4), frame * CFrame.new(0, 1.85, 0), colors.mattress)
+	decor("CouchPaper", Vector3.new(2, 0.03, 7.3), frame * CFrame.new(0, 2.11, 0), colors.paper)
+	decor("Pillow", Vector3.new(2.2, 0.3, 1.2), frame * CFrame.new(0, 2.2, 2.8), colors.sheet)
+end
+
+-- A cabinet with glass doors, open towards the frame's -Z. `size` is its outside.
+local function cabinet(frame: CFrame, size: Vector3, color: Color3)
+	local x, y, z = size.X, size.Y, size.Z
+	solid("CabinetBack", Vector3.new(x, y, 0.15), frame * CFrame.new(0, y / 2, z / 2 - 0.08), color)
+	for _, side in { 1, -1 } do
+		solid(
+			"CabinetSide",
+			Vector3.new(0.15, y, z),
+			frame * CFrame.new(side * (x / 2 - 0.08), y / 2, 0),
+			color
+		)
+		local door = Vector3.new(x / 2 - 0.12, y - 0.4, 0.08)
+		local glass =
+			decor("CabinetDoor", door, frame * CFrame.new(side * x / 4, y / 2, -z / 2 + 0.06), colors.glass)
+		glass.Transparency = 0.55
+		local handle = frame * CFrame.new(side * 0.22, y / 2, -z / 2 - 0.02)
+		decor("CabinetHandle", Vector3.new(0.08, 0.9, 0.1), handle, colors.steel)
+	end
+	for shelf = 0, 3 do
+		local high = 0.1 + shelf * (y - 0.2) / 3
+		decor("CabinetShelf", Vector3.new(x - 0.2, 0.12, z - 0.1), frame * CFrame.new(0, high, 0), color)
+		if shelf < 3 then
+			for index, tint in { colors.teal, colors.paper, colors.blue } do
+				local box = Vector3.new(x / 5, 0.7, z / 2)
+				local place = frame * CFrame.new((index - 2) * x / 3.6, high + 0.42, 0.1)
+				decor("Supplies", box, place, if shelf % 2 == 0 then tint else colors.linen)
+			end
+		end
+	end
+end
+
 -- Runs `place`, which puts things around the origin, and moves them all to `frame`.
 function Furniture.furnish(parent: Instance, frame: CFrame, place: () -> ())
 	model = Instance.new("Model")
@@ -293,6 +344,8 @@ Furniture.kit = {
 	table4 = table4,
 	chair = chair,
 	handWashing = handWashing,
+	couch = couch,
+	cabinet = cabinet,
 }
 
 return Furniture

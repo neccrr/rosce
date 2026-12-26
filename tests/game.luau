@@ -206,11 +206,42 @@ return function(test, equal)
 		assert(gui:FindFirstChild("Lobby"), "menu")
 	end)
 
+	test("the entrance slides open for a player, and the clocks tell the time", function()
+		local door = building.EntranceRight
+		local closed = door.CFrame.Position.X
+		walkTo(harness.roblox.CFrame.new(-19.5, 3, 13))
+		harness.settle(0.5)
+		equal(door.CFrame.Position.X - closed, 4.5)
+		walkTo(harness.roblox.CFrame.new(0, 3, 0))
+		harness.settle(0.5)
+		equal(door.CFrame.Position.X, closed)
+		assert(harness.played.door, "the sound of the door")
+		local face = building.WallClock:FindFirstChildWhichIsA("TextLabel", true)
+		assert(string.match(face.Text, "^%d%d:%d%d$"), face.Text)
+	end)
+
 	test("choosing a station shows the way, and it starts only inside the room", function()
 		press("Thorax")
 		equal(received.GoToRoom[2], "Thorax")
 		assert(harness.Workspace:FindFirstChild("Guide"), "guide")
 		assert(shows("Walk to Room 3"), "directions")
+		walkTo(harness.roblox.CFrame.new(0, 3, 0))
+		-- The path and the distance follow the player, and both fade on arrival.
+		local guide = harness.Workspace.Guide
+		local function frames(count)
+			for _ = 1, count do
+				harness.signal(harness.game:GetService("RunService"), "RenderStepped"):Fire(0.1)
+			end
+		end
+		frames(3)
+		local far = tonumber(string.match(guide.Marker.Text.Text, "(%d+)m$"))
+		assert(far and far > 20, guide.Marker.Text.Text)
+		equal(guide.Marker.Enabled, true)
+		local made = #guide:GetDescendants()
+		walkTo(room("Thorax").Furniture.ExaminerSpot.CFrame)
+		frames(3)
+		equal(guide.Marker.Enabled, false)
+		equal(#guide:GetDescendants(), made, "nothing is made while it moves")
 		walkTo(harness.roblox.CFrame.new(0, 3, 0))
 		received.StationStarted = nil
 		pressE(room("Thorax").Furniture.ExaminerSpot)

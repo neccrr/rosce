@@ -70,7 +70,7 @@ local function wayTo(goal: Goal): (Chain, CFrame, string)
 	if goal.place == "Reception" or goal.place == "Exit" then
 		add("hall", Vector3.new(-Layout.reception.X + 3, 0, LANE), true)
 		if goal.place == "Exit" then
-			add("foyer", ClinicLayout.entrance - Vector3.zAxis * 5.4)
+			add("foyer", ClinicLayout.foyer)
 			add("exit", ClinicLayout.entrance)
 			return chain, look(ClinicLayout.entrance, ClinicLayout.entrance + Vector3.zAxis), "Stand"
 		end

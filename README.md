@@ -34,6 +34,8 @@ In Studio every department is open. Set `openAllInStudio` to `false` in `ClinicC
 5. Fill in the plan if the treatment has one: TB tablets, fluid or paracetamol by weight, or the emergency steps.
 6. Take the PPE off in the right order, then read the patient's summary.
 
+A glowing path runs along the floor to your next stop, through the doors, with a marker that shows the distance in studs. Both fade when you arrive.
+
 A patient who may have airborne TB takes six stages, and the others take four. A report card with a grade from S to C closes the shift. XP leads from Koas to Dokter Umum, Spesialis and Kepala Rumah Sakit.
 
 ### Play together
@@ -44,7 +46,7 @@ Press **Gabung Tim** in the menu to help in another player's shift, up to four i
 
 - **Ruangku:** claim one of the eight exam rooms. Your name goes on the door, and your decorations appear in it. The 20 decorations cost 40 to 600 coins and stay yours. The room itself is free again when you leave.
 - **Buku Kasus:** each condition you treat correctly opens a page with its key questions, tests, treatment and lesson, and your best result.
-- **Pengaturan:** separate volumes for music, effects and ambience.
+- **Pengaturan:** a master volume, and separate ones for effects and for ambience and music.
 
 ## OSCE stations
 
@@ -183,7 +185,12 @@ The checks on GitHub report the same message on each pull request.
 | `src/shared/Clinic/Dosing.luau` | TB tablets per weight band, and the fluid and paracetamol plans per kg |
 | `src/shared/Content/Decor.luau` | the decorations and their prices |
 | `src/shared/UI/Icons.luau` | the icons |
-| `src/shared/UI/Sounds.luau` | the sounds, music and starting volumes |
+| `src/shared/UI/Sounds.luau` | the sounds note by note, the music and the starting volumes |
+| `src/server/World/LightingRig.luau` | daylight, air, colours, glow, and the lamps of each zone |
+| `src/server/World/Architecture.luau` | walls, windows, door frames, lamps, seats, plants and the garden |
+| `src/server/World/Hospital.luau` | the plan of the building, reception and the corridor posters |
+| `src/shared/Body/Build.luau` | the colours of the hospital and the material of each colour |
+| `src/client/Controllers/WayfinderController.luau` | the glowing path and its marker |
 | `src/shared/Gear/GearCatalog.luau` | the coat, badge and PPE worn on the avatar |
 
 To add a patient, copy a block in the department's file, give it a new `id`, and change its values. Lists such as `complaints` can hold several versions, and the game picks one. `needs` are the tests that earn points, `useful` ones are free to order, and any other test costs points.
@@ -201,7 +208,7 @@ The game builds the coat and PPE from simple parts. To use meshes instead, make 
 ### Your own patients and sounds
 
 - **Patients:** put R15 models named `Man`, `Woman` or `Child` in `Assets/Patients` in ReplicatedStorage. Without them, the game builds its own.
-- **Sounds:** the short sounds come with Roblox. Put your own asset ids in `Sounds.luau`. Roblox plays a sound only if it is shared with your experience. The hospital hum (`hall`) is empty until you choose one.
+- **Sounds:** the short sounds come with Roblox. Put your own asset ids in `Sounds.luau`. Roblox plays a sound only if it is shared with your experience. A built-in sound that does not load is tried as `.mp3`, `.wav` and `.ogg`.
 
 ### Clinical sources
 

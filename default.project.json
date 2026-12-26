@@ -32,10 +32,11 @@
     },
     "Lighting": {
       "$properties": {
-        "Ambient": [0.44, 0.455, 0.48],
-        "OutdoorAmbient": [0.44, 0.455, 0.48],
-        "Brightness": 0.8,
-        "ClockTime": 13,
+        "Ambient": [0.415, 0.427, 0.447],
+        "OutdoorAmbient": [0.518, 0.541, 0.573],
+        "Brightness": 2,
+        "ClockTime": 10.75,
+        "Technology": "ShadowMap",
         "GlobalShadows": true
       }
     }

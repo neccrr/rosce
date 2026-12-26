@@ -337,9 +337,9 @@ local strings: { [string]: Types.Text } = {
 	takeAway = { ID = "Lepas", EN = "Remove" },
 
 	settings = { ID = "Pengaturan", EN = "Settings" },
-	volume_music = { ID = "Musik", EN = "Music" },
+	volume_master = { ID = "Utama", EN = "Master" },
 	volume_effects = { ID = "Efek", EN = "Effects" },
-	volume_ambience = { ID = "Suasana", EN = "Ambience" },
+	volume_ambience = { ID = "Suasana dan musik", EN = "Ambience and music" },
 	off = { ID = "Mati", EN = "Off" },
 	endShift = { ID = "Selesai", EN = "Finish" },
 }

@@ -55,10 +55,36 @@ end
 local WALL = v(24.8, 8.2, 0.04)
 local WALL_MIDDLE = v(0, 7.7, 0)
 
+-- A strip of that wall, `width` wide, with a gap where the window is.
+local GAP = { left = -9.8, right = -2.2, bottom = 4.6, top = 9.2 }
+local function strip(x: number, width: number, z: number, color: Color3): { Piece }
+	local pieces = {}
+	local low, high = WALL_MIDDLE.Y - WALL.Y / 2, WALL_MIDDLE.Y + WALL.Y / 2
+	local function add(from: number, to: number, bottom: number, top: number)
+		if to - from > 0.02 then
+			local size = v(to - from, top - bottom, 0.04)
+			table.insert(pieces, box(size, v((from + to) / 2, (bottom + top) / 2, z), color))
+		end
+	end
+	local from, to = x - width / 2, x + width / 2
+	local left, right = math.clamp(GAP.left, from, to), math.clamp(GAP.right, from, to)
+	add(from, left, low, high)
+	add(right, to, low, high)
+	add(left, right, low, GAP.bottom)
+	add(left, right, GAP.top, high)
+	return pieces
+end
+
+local function paint(color: Color3, extra: { Piece }): { Piece }
+	local pieces = strip(0, WALL.X, 0, color)
+	return table.move(extra, 1, #extra, #pieces + 1, pieces)
+end
+
 local function slats(): { Piece }
-	local pieces = { box(WALL, WALL_MIDDLE, DARKWOOD) }
+	local pieces = strip(0, WALL.X, 0, DARKWOOD)
 	for index = 0, 15 do
-		table.insert(pieces, box(v(1.2, 8.2, 0.04), v(-11.6 + index * 1.55, 7.7, -0.03), WOOD))
+		local slat = strip(-11.6 + index * 1.55, 1.2, -0.03, WOOD)
+		table.move(slat, 1, #slat, #pieces + 1, pieces)
 	end
 	return pieces
 end
@@ -120,14 +146,13 @@ local slots: { Slot } = {
 				id = "wall_mint",
 				name = { ID = "Hijau mint", EN = "Mint" },
 				price = 60,
-				pieces = { box(WALL, WALL_MIDDLE, MINT), box(v(24.8, 0.5, 0.05), v(0, 3.9, 0), TEAL) },
+				pieces = paint(MINT, { box(v(24.8, 0.5, 0.05), v(0, 3.9, 0), TEAL) }),
 			},
 			{
 				id = "wall_clouds",
 				name = { ID = "Langit berawan", EN = "Cloudy sky" },
 				price = 160,
-				pieces = {
-					box(WALL, WALL_MIDDLE, hex("BFE6FB")),
+				pieces = paint(hex("BFE6FB"), {
 					disc(1.6, v(8.4, 9.4, -0.03), WHITE),
 					disc(2.2, v(9.6, 9.6, -0.03), WHITE),
 					disc(1.6, v(10.8, 9.4, -0.03), WHITE),
@@ -136,20 +161,19 @@ local slots: { Slot } = {
 					disc(1.4, v(1.7, 10, -0.03), WHITE),
 					disc(1.4, v(6.5, 6, -0.03), WHITE),
 					disc(1.8, v(7.5, 6.2, -0.03), WHITE),
-				},
+				}),
 			},
 			{
 				id = "wall_rainbow",
 				name = { ID = "Pojok anak", EN = "Children's corner" },
 				price = 220,
-				pieces = {
-					box(WALL, WALL_MIDDLE, hex("FFF6DF")),
+				pieces = paint(hex("FFF6DF"), {
 					disc(7, v(8, 6.4, -0.02), CORAL),
 					disc(5.8, v(8, 6.4, -0.04), SUN),
 					disc(4.6, v(8, 6.4, -0.06), LEAF),
 					disc(3.4, v(8, 6.4, -0.08), SKY),
 					disc(2.2, v(8, 6.4, -0.1), hex("FFF6DF")),
-				},
+				}),
 			},
 			{
 				id = "wall_wood",

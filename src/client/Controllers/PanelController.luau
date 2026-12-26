@@ -144,6 +144,8 @@ function PanelController.open(name: string?)
 	if name then
 		table.clear(asked)
 		AudioController.play("open")
+	else
+		AudioController.play("close")
 	end
 	render(true)
 end

@@ -25,6 +25,8 @@ local SelfController = require(Client.Controllers.SelfController)
 local ShiftController = require(Client.Controllers.ShiftController)
 local Theme = require(Client.UI.UITheme)
 local Types = require(Shared.Types)
+local WayfinderController = require(Client.Controllers.WayfinderController)
+local WorldLifeController = require(Client.Controllers.WorldLifeController)
 
 local CONFIRM_SECONDS = 3
 local LOW_TIME = 60
@@ -453,10 +455,18 @@ local function onActionResult(result: Types.ActionResult)
 	local action = result.action
 	local room = result.room
 	if room then
+		if #room.worn ~= #current.worn then
+			AudioController.play("gear")
+		end
 		current.worn = room.worn
 		if action and action.type == "Say" then
 			PatientController.apply(room)
 		end
+	end
+	if action and action.target == "OwnHands" and result.status ~= "blocked" then
+		AudioController.play("wash")
+	elseif result.status == "wrong" then
+		AudioController.play("bad")
 	end
 	local reading, message = result.reading, result.message
 	if action and action.type == "Answer" then
@@ -515,6 +525,7 @@ local function onUse(station: string, kind: string, name: string)
 		local tool = toolById(current, name)
 		if tool and not current.held[name] then
 			current.held[name] = true
+			AudioController.play("gear")
 			RoomController.setVisible(station, name, false)
 			pickTool(current, tool, "pickedUp")
 		end
@@ -600,6 +611,8 @@ Players.LocalPlayer.CharacterAdded:Connect(SelfController.clear)
 
 RoomController.connect(onUse, onPlace)
 AudioController.start()
+WayfinderController.start()
+WorldLifeController.start()
 PanelController.start(toggleLanguage, function()
 	if screen == "menu" then
 		render()

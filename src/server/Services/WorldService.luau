@@ -1,14 +1,12 @@
 --!strict
 -- Puts the hospital in the Workspace, and knows which room a player is in.
 
-local Lighting = game:GetService("Lighting")
 local PhysicsService = game:GetService("PhysicsService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage.Shared
 local World = script.Parent.Parent.World
-local Build = require(Shared.Body.Build)
 local ContentIndex = require(Shared.Logic.ContentIndex)
 local Furniture = require(World.Furniture)
 local Choices = require(Shared.Content.Clinic.Choices)
@@ -16,6 +14,7 @@ local Clinic = require(World.Clinic)
 local ClinicLayout = require(Shared.Clinic.ClinicLayout)
 local Hospital = require(World.Hospital)
 local Layout = require(Shared.Body.Layout)
+local LightingRig = require(World.LightingRig)
 local Types = require(Shared.Types)
 
 local CHARACTERS = "Characters"
@@ -35,11 +34,7 @@ function WorldService.build(order: { string }, resolved: { [string]: Types.Check
 	for _, station in order do
 		table.insert(titles, ContentIndex.title(station))
 	end
-	local clinicTitles = {}
-	for _, room in Choices.rooms do
-		table.insert(clinicTitles, room.name)
-	end
-	local rooms, clinicRooms = Hospital.build(root, titles, clinicTitles)
+	local rooms, clinicRooms = Hospital.build(root, titles, Choices.rooms)
 	local half = Layout.room / 2
 	areas.Reception = Hospital.hall
 	for index, room in Choices.rooms do
@@ -72,17 +67,13 @@ function WorldService.build(order: { string }, resolved: { [string]: Types.Check
 	spawn.Neutral = true
 	spawn.Duration = 0
 	spawn.Size = Vector3.new(8, 0.2, 8)
-	spawn.Color = Build.colors.aisle
-	spawn.Material = Enum.Material.SmoothPlastic
+	spawn.Transparency = 1
+	spawn.CanCollide = false
 	spawn.CFrame = Hospital.spawn
 	spawn.Parent = root
 	root.Parent = Workspace
 
-	-- Even light indoors, without dark corners.
-	Lighting.Ambient = Color3.fromRGB(112, 116, 122)
-	Lighting.OutdoorAmbient = Color3.fromRGB(112, 116, 122)
-	Lighting.Brightness = 0.8
-	Lighting.ClockTime = 12
+	LightingRig.apply()
 
 	-- Several players can work in one room without pushing each other.
 	PhysicsService:RegisterCollisionGroup(CHARACTERS)

@@ -16,7 +16,7 @@ export type Actions = {
 }
 
 local STEPS = 4
-local ICONS: { [string]: string } = { music = "music", effects = "volume", ambience = "hospital" }
+local ICONS: { [string]: string } = { master = "volume", effects = "hospital", ambience = "music" }
 
 local SettingsUI = {}
 

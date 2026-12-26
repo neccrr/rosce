@@ -197,6 +197,8 @@ local InstanceLibrary = {
 		end
 		if className == "ImageLabel" then
 			instance.IsLoaded = false
+		elseif className == "Sound" then
+			instance.IsLoaded = true
 		end
 		return instance
 	end,
@@ -298,7 +300,7 @@ function harness.context()
 		environment.Instance = InstanceLibrary
 		environment.Random = RandomLibrary
 		environment.TweenInfo = TweenInfoLibrary
-		environment.os = { clock = clock, time = os.time }
+		environment.os = { clock = clock, time = os.time, date = os.date }
 		environment.warn = function(...)
 			table.insert(harness.warnings, table.concat({ ... }, " "))
 		end

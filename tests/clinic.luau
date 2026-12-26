@@ -12,6 +12,8 @@ return function(test, equal)
 	local Decor = context.require(harness.Shared.Content.Decor)
 	local Layout = context.require(harness.Shared.Body.Layout)
 	local PatientRoutes = context.require(Clinic.PatientRoutes)
+	local WayPath = context.require(Clinic.WayPath)
+	local CFrame, Vector3 = harness.roblox.CFrame, harness.roblox.Vector3
 	local Sounds = context.require(harness.Shared.UI.Sounds)
 	local Dosing = context.require(Clinic.Dosing)
 	local Progress = context.require(Clinic.Progress)
@@ -724,6 +726,58 @@ return function(test, equal)
 		end
 	end)
 
+	test("the glowing path goes through the doors, never through a wall", function()
+		local frames = {}
+		for index = 1, 8 do
+			table.insert(frames, Layout.roomFrame(index, false))
+			table.insert(frames, ClinicLayout.room(index))
+		end
+		local half = Layout.room / 2
+		local places = {
+			Vector3.new(-30, 0, 4),
+			Vector3.new(-17, 0, -6),
+			Vector3.new(30, 0, 3),
+			Vector3.new(-60, 0, -3),
+		}
+		for _, frame in frames do
+			table.insert(places, (frame * CFrame.new(8, 3, 9)).Position)
+			table.insert(places, (frame * CFrame.new(-9, 0, -8)).Position)
+		end
+		for _, from in places do
+			for _, to in places do
+				local way = WayPath.find(from, to)
+				assert(#way <= 13, "more turns than beams")
+				local length = WayPath.length(way)
+				assert((WayPath.at(way, length).Position - way[#way]).Magnitude < 0.01, "ends at the goal")
+				for step = 0, math.floor(length * 2) do
+					local point = WayPath.at(way, step / 2).Position
+					for _, frame in frames do
+						local inside = frame:PointToObjectSpace(point)
+						local x, z = math.abs(inside.X), math.abs(inside.Z)
+						local side = math.abs(x - half.X) < 0.3 and z < half.Z
+						local front = math.abs(z - half.Z) < 0.3 and x < half.X
+						local door = inside.Z < 0 and x < Layout.doorWidth / 2 - 0.5
+						assert(not side and (not front or door), `{from} to {to} at {point}`)
+					end
+				end
+			end
+		end
+	end)
+
+	test("wall decorations leave the window free", function()
+		for _, slot in Decor.slots do
+			for _, item in if slot.id == "wall" then slot.items else {} do
+				for _, piece in item.pieces do
+					local place = (slot.frame * CFrame.new(piece.at)).Position
+					local x, y = place.X, place.Y
+					local wide, high = piece.size.X / 2, piece.size.Y / 2
+					local covers = x + wide > -9.5 and x - wide < -2.5 and y + high > 5 and y - high < 9
+					assert(not covers, `{item.id} covers the window`)
+				end
+			end
+		end
+	end)
+
 	test("the case book has 28 pages, and one correct patient opens one", function()
 		equal(#Codex.pages, 28)
 		equal(Codex.count({}), 0)
@@ -752,7 +806,8 @@ return function(test, equal)
 			groups[group.id] = true
 		end
 		for name, sound in Sounds.sounds do
-			assert(groups[sound.group], name)
+			assert(groups[Sounds.buses[sound.bus]], name)
+			assert(#sound.notes > 0, name)
 		end
 	end)
 

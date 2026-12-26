@@ -495,22 +495,26 @@ return function(test, equal)
 		press("SettingsLanguage", "Panels")
 		assert(shows("Settings", "Panels"), "English")
 		press("SettingsLanguage", "Panels")
-		local volume = screens.Panels:FindFirstChild("Volume_music", true)
+		local volume = screens.Panels:FindFirstChild("Volume_ambience", true)
 		harness.signal(volume.Steps.step_0, "Activated"):Fire()
 		harness.settle()
-		equal(harness.game:GetService("SoundService").music.Volume, 0)
+		equal(harness.game:GetService("SoundService").Master.Ambience.Volume, 0)
 		press("CloseWindow", "Panels")
 		local ProfileService = server.require(harness.Server.Services.ProfileService)
 		ProfileService.forget(USER)
 		harness.settle(0.1)
 		local saved = harness.stored[KEY]
 		equal(saved.version, 2)
-		equal(saved.settings.music, 0)
+		equal(saved.settings.ambience, 0)
 		equal(saved.room.desk, "desk_cactus")
 		equal(saved.owned.desk_cactus, true)
 		assert(saved.codex[id] == 100, "best result")
 		equal(saved.xp > 990, true)
-		assert(harness.played.click and harness.played.coins and harness.played.music, "sounds")
+		for _, name in
+			{ "click", "coins", "music", "open", "close", "gear", "wash", "paper", "streak", "fanfare" }
+		do
+			assert(harness.played[name], name)
+		end
 	end)
 
 	test("the server gave no warnings", function()
