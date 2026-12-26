@@ -65,7 +65,7 @@ local function footsteps(actor: Actor, walking: boolean)
 	local sound = actor.steps
 	if walking and not sound then
 		local camera = Workspace.CurrentCamera
-		if camera and (camera.CFrame.Position - actor.body.root.Position).Magnitude < HEARING then
+		if camera and (camera.CFrame.Position - actor.body.root.CFrame.Position).Magnitude < HEARING then
 			actor.steps = AudioController.loop("steps", actor.body.root)
 		end
 	elseif not walking and sound then

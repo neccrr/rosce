@@ -113,7 +113,7 @@ local slots: { Slot } = {
 		icon = "paint",
 		name = { ID = "Dinding", EN = "Wall" },
 		frame = CFrame.new(0, 0, 11.67),
-		eye = v(0, 7.4, -19),
+		eye = v(0, 7.4, -46),
 		look = WALL_MIDDLE,
 		items = {
 			{
@@ -164,7 +164,7 @@ local slots: { Slot } = {
 		icon = "grid",
 		name = { ID = "Karpet", EN = "Rug" },
 		frame = CFrame.new(0, 0.05, -4),
-		eye = v(5, 9, -9),
+		eye = v(8, 14.5, -14.5),
 		look = v(0, 0, 0),
 		items = {
 			{
@@ -275,7 +275,7 @@ local slots: { Slot } = {
 		icon = "picture",
 		name = { ID = "Gambar", EN = "Picture" },
 		frame = CFrame.new(-12.6, 6.8, -3) * CFrame.Angles(0, math.rad(-90), 0),
-		eye = v(0, 0, -7.4),
+		eye = v(0, 0, -11.5),
 		look = v(0, 0, 0),
 		items = {
 			{

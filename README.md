@@ -27,7 +27,7 @@ In Studio every department is open. Set `openAllInStudio` to `false` in `ClinicC
 | Emergency | 5, more of them urgent | 5 minutes per patient |
 | Endless | Until 3 are not treated correctly | No timer |
 
-1. Press **E** at the waiting patient in reception.
+1. Press **E** at the waiting patient in reception. The patient gets up and walks to the exam room, and later to each test, where everyone on the server can see them.
 2. If the tablet shows the red PPE banner, put on N95, face shield and gloves in the PPE room. Everyone sees them on your avatar.
 3. Ask questions in the exam room and order from seven tests: vital signs, physical examination or CT, blood, glucose, ECG, X-ray and sputum. Do each one in its room.
 4. Choose the diagnosis and the treatment. The list starts with the patient's department, and you can search or show the others.
@@ -35,6 +35,16 @@ In Studio every department is open. Set `openAllInStudio` to `false` in `ClinicC
 6. Take the PPE off in the right order, then read the patient's summary.
 
 A patient who may have airborne TB takes six stages, and the others take four. A report card with a grade from S to C closes the shift. XP leads from Koas to Dokter Umum, Spesialis and Kepala Rumah Sakit.
+
+### Play together
+
+Press **Gabung Tim** in the menu to help in another player's shift, up to four in a team. The player who started the shift is the doctor and decides the diagnosis and treatment. The others are nurses: they can ask questions, order and do tests, and prepare the plan. When at least two people helped a patient, everyone gets 20% more XP and coins.
+
+### Your room, case book and sound
+
+- **Ruangku:** claim one of the eight exam rooms. Your name goes on the door, and your decorations appear in it. The 20 decorations cost 40 to 600 coins and stay yours. The room itself is free again when you leave.
+- **Buku Kasus:** each condition you treat correctly opens a page with its key questions, tests, treatment and lesson, and your best result.
+- **Pengaturan:** separate volumes for music, effects and ambience.
 
 ## OSCE stations
 
@@ -70,7 +80,7 @@ On a phone, tap the prompts and points instead. Your avatar, movement, jumping, 
 2. Download **OSCESim** under Artifacts and unzip it. Files are kept for 14 days.
 3. Open `OSCESim.rbxl` in Roblox Studio and press **Play**.
 
-To save scores, publish the place, then turn on **Enable Studio Access to API Services** in the experience's security settings. Without it the game still works, but scores last only until you leave.
+To save scores and progress, publish the place, then turn on **Enable Studio Access to API Services** in the experience's security settings. Without it the game still works, but scores last only until you leave.
 
 ## Set up Rojo
 
@@ -171,7 +181,9 @@ The checks on GitHub report the same message on each pull request.
 | `src/shared/Content/Clinic/Choices.luau` | the departments, questions, tests, diagnoses, treatments and emergency steps a player can pick |
 | `src/shared/Clinic/ClinicConfig.luau` | patients per shift, timer, points, XP, coins, grades, ranks and the rank that opens each department |
 | `src/shared/Clinic/Dosing.luau` | TB tablets per weight band, and the fluid and paracetamol plans per kg |
+| `src/shared/Content/Decor.luau` | the decorations and their prices |
 | `src/shared/UI/Icons.luau` | the icons |
+| `src/shared/UI/Sounds.luau` | the sounds, music and starting volumes |
 | `src/shared/Gear/GearCatalog.luau` | the coat, badge and PPE worn on the avatar |
 
 To add a patient, copy a block in the department's file, give it a new `id`, and change its values. Lists such as `complaints` can hold several versions, and the game picks one. `needs` are the tests that earn points, `useful` ones are free to order, and any other test costs points.
@@ -185,6 +197,11 @@ The pictures are [Lucide](https://lucide.dev) icons (ISC licence), from the spri
 ### Your own 3D gear
 
 The game builds the coat and PPE from simple parts. To use meshes instead, make a folder `Assets/Gear` in ReplicatedStorage and put an `Accessory` in it named `Coat`, `N95`, `FaceShield` or `Gloves`. The `Accessory` needs a `Handle` with the attachment it hangs from. The game then uses it for that item and keeps the built version for the rest. The name badge is always added.
+
+### Your own patients and sounds
+
+- **Patients:** put R15 models named `Man`, `Woman` or `Child` in `Assets/Patients` in ReplicatedStorage. Without them, the game builds its own.
+- **Sounds:** the short sounds come with Roblox. Put your own asset ids in `Sounds.luau`. Roblox plays a sound only if it is shared with your experience. The hospital hum (`hall`) is empty until you choose one.
 
 ### Clinical sources
 
@@ -221,12 +238,13 @@ Still to check with your faculty before students use the game:
 
 - The client sends only what the player did. The server checks the session, timer and action, and does all scoring.
 - The hospital is built from code in `src/server/World` and the people in `src/shared/Body`, so the repository has no model files.
-- Each player sees their own patient, so several players can use one room.
+- In the OSCE stations each player sees their own patient, so several players can use one room. In hospital shifts the patients are shared: the server decides where each one walks, and every player's device plays the same walk.
 - Patients keep a vest and shorts on during examinations, to stay within Roblox's rules.
 - Checklists are in shared modules, which reach every player's device. A determined player could read them, so do not use this for a graded exam.
 
 - `src/shared/Clinic/ShiftMachine.luau` is the one state machine for hospital shifts. The server runs it and sends a snapshot, and the HUD, tablet and report only draw that snapshot.
 - The coat, badge and PPE are welded on top of the player's own avatar. The game never changes the avatar's hair, face, clothes or body.
+- Progress is saved as small changes to what is stored, never as a full copy, so a failed load cannot wipe a player's XP, coins or decorations.
 - `src/client/UI/UITheme.luau` holds the colours, fonts, corners, shadows and animations of every panel.
 
 ## Tests

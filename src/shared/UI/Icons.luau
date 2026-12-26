@@ -83,11 +83,11 @@ local function watch()
 	while next(waiting) do
 		task.wait(CHECK_SECONDS)
 		for picture, badge in table.clone(waiting) do
-			if picture.IsLoaded then
+			if not picture:FindFirstAncestorWhichIsA("LayerCollector") then
+				waiting[picture] = nil -- its window has closed
+			elseif picture.IsLoaded then
 				badge.Visible = false
 				waiting[picture] = nil
-			elseif not picture:FindFirstAncestorWhichIsA("LayerCollector") then
-				waiting[picture] = nil -- its window has closed
 			end
 		end
 	end
