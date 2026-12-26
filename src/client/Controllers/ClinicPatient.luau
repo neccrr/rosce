@@ -16,6 +16,7 @@ local XrayView = require(Client.UI.XrayView)
 
 local FLASH_SECONDS = 0.35
 local RETRY_SECONDS = 0.2
+local FAR, CLOSE = 60, 14 -- studs from which the sign can be read
 
 local ClinicPatient = {}
 
@@ -47,7 +48,7 @@ local function overhead(head: Instance, name: string): BillboardGui
 		Name = "Overhead",
 		Size = UDim2.fromOffset(190, 34),
 		StudsOffset = Vector3.new(0, 1.9, 0),
-		MaxDistance = 60,
+		MaxDistance = FAR,
 		AlwaysOnTop = true,
 		Adornee = head,
 		Parent = head,
@@ -126,6 +127,9 @@ local function showSign(id: string, name: string, goal: ShiftMachine.Goal)
 		sign = overhead(model:FindFirstChild("Head") :: Instance, name)
 	end
 	showNeed(sign :: BillboardGui, goal)
+	-- From afar the way marker already points at this patient; both would overlap.
+	local isMarked = goal.place ~= "Reception" and goal.place ~= "Decon"
+	(sign :: BillboardGui).MaxDistance = if isMarked then CLOSE else FAR
 end
 
 -- `roomOf` finds a clinic room by its id.

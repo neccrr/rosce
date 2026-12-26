@@ -1,6 +1,7 @@
 --!strict
 -- The light of the whole hospital: daylight outside, warm lamps in reception, neutral
--- lamps in the rooms. Every number that decides how bright the game looks is in this file.
+-- lamps in the rooms. Every number that decides how bright the game looks is in this file,
+-- except the weaker sun of Mobile Saver, which is in GraphicsController.
 
 local Lighting = game:GetService("Lighting")
 

@@ -175,6 +175,10 @@ return function(test, equal)
 		local vitals = snapshot().orders.Vitals
 		walkTo(consult)
 		press("Chart", "ShiftHud")
+		local hud = screens.ShiftHud.Root
+		equal(hud.Dock.Visible, false, "nothing covers the tablet")
+		equal(hud.Objective.Visible, false, "nothing covers the vital signs")
+		equal(hud.Pills.Visible, snapshot().endsAt ~= nil, "only a running clock stays")
 		if vitals then
 			assert(shows(`{vitals.readings.weight} kg`), "weight in the header")
 		end
@@ -585,6 +589,13 @@ return function(test, equal)
 		choose("language", 1)
 		assert(shows("Pengaturan", "Panels"), "Indonesian")
 		choose("path", 2)
+		-- Without shadows the sun would shine through the roof at full strength.
+		local Lighting = harness.game:GetService("Lighting")
+		local sun = Lighting.Brightness
+		choose("saver", 2)
+		assert(Lighting.Brightness < sun / 4, "weaker sun")
+		choose("saver", 1)
+		equal(Lighting.Brightness, sun)
 		-- Drag the slider: from half to a quarter, and further than its left end.
 		local roblox = harness.roblox
 		local Input = harness.game:GetService("UserInputService")

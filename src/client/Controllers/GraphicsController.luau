@@ -14,6 +14,7 @@ local Theme = require(Client.UI.UITheme)
 local BLUR = 10
 local EDGE = 0.28 -- how far the dark edges reach into the screen
 local EDGE_CLEAR = 0.45
+local SAVER_SUN = 0.25 -- looks as bright indoors as the full sun does with shadows
 
 local GraphicsController = {}
 
@@ -24,6 +25,7 @@ local isFocused = false
 local blur: any = nil
 local vignette: any = nil
 local shadowLamps: { any } = {}
+local sun = 2 -- the full look, read from Lighting at the start
 
 -- Four soft strips instead of a picture, so nothing can fail to load.
 local function build()
@@ -96,7 +98,9 @@ end
 
 function GraphicsController.setSaver(on: boolean)
 	isSaver = on
+	-- Without shadows the sun shines through the roof, so it has to be much weaker.
 	Lighting.GlobalShadows = not on
+	Lighting.Brightness = if on then SAVER_SUN else sun
 	local bloom = Lighting:FindFirstChildOfClass("BloomEffect")
 	if bloom then
 		bloom.Enabled = not on
@@ -110,6 +114,7 @@ end
 function GraphicsController.start()
 	build()
 	local world = Workspace:WaitForChild("OsceWorld")
+	sun = Lighting.Brightness
 	for _, item in world:GetDescendants() do
 		if item:IsA("PointLight") and item.Shadows then
 			table.insert(shadowLamps, item)

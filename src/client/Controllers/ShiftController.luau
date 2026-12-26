@@ -230,7 +230,6 @@ function render()
 		RoomController.guideAt(nil, "")
 		return
 	end
-	bars:setSnapshot(current, goalText(current))
 	bars:setUnread("Chart", unread)
 	bars:setUnread("Codex", unreadPages)
 	bars:setConfirming(confirming)
@@ -242,6 +241,8 @@ function render()
 		open = nil
 	end
 	local window: string? = if current.phase == "patient" then open else current.phase
+	bars:setCovered(current.phase == "patient" and open ~= nil)
+	bars:setSnapshot(current, goalText(current))
 	local animate = window ~= drawn
 	drawn = window
 	Make.clear(windows, window == nil)

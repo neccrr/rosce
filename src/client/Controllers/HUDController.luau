@@ -36,6 +36,9 @@ export type HUD = typeof(setmetatable(
 		toast: any,
 		toastHome: UDim2,
 		dock: any,
+		pills: any,
+		hasClock: boolean,
+		isCovered: boolean, -- a window that fills the screen is open
 		shown: Profile?,
 		streakShown: number,
 		isFolded: boolean, -- the next step shows only its number
@@ -109,7 +112,7 @@ function HUDController.new(root: any, actions: Actions): HUD
 	local clock = counter("Clock", "timer", Theme.ink, 5)
 	local team = counter("Team", "users", Theme.accent, 4)
 
-	Make.new("Frame", {
+	local pills = Make.new("Frame", {
 		Name = "Pills",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0),
@@ -210,6 +213,9 @@ function HUDController.new(root: any, actions: Actions): HUD
 		toast = toast,
 		toastHome = toastHome,
 		dock = dock,
+		pills = pills,
+		hasClock = false,
+		isCovered = false,
 		shown = nil :: Profile?,
 		streakShown = 0,
 		isFolded = false,
@@ -278,7 +284,7 @@ function HUDController.setSnapshot(self: HUD, snapshot: ShiftMachine.Snapshot, g
 	self.team.Visible = #snapshot.team > 1
 	self.team.Label.Text = `{Locale.get("role_" .. snapshot.role)} · {#snapshot.team}`
 	local stages = snapshot.stages
-	self.goal.Parent.Visible = stages ~= nil
+	self.goal.Parent.Visible = stages ~= nil and not self.isCovered
 	if stages then
 		self.stage.Text =
 			`{snapshot.stagePosition}/{#stages} {Locale.get("stage_" .. (snapshot.stage or ""))}`
@@ -289,8 +295,25 @@ function HUDController.setSnapshot(self: HUD, snapshot: ShiftMachine.Snapshot, g
 	end
 end
 
+local function showPills(self: HUD)
+	self.pills.Visible = self.hasClock or not self.isCovered
+	self.pills.PlayerPill.Visible = not self.isCovered
+end
+
+-- Makes room for a window that fills the screen, such as the patient tablet. Only a
+-- running clock stays in view, and the message line.
+function HUDController.setCovered(self: HUD, isCovered: boolean)
+	self.isCovered = isCovered
+	self.dock.Visible = not isCovered
+	showPills(self)
+end
+
 function HUDController.setClock(self: HUD, secondsLeft: number?)
 	self.clock.Visible = secondsLeft ~= nil
+	if self.hasClock ~= (secondsLeft ~= nil) then
+		self.hasClock = secondsLeft ~= nil
+		showPills(self)
+	end
 	local text = if secondsLeft then Make.clock(secondsLeft) else ""
 	if secondsLeft and self.clock.Label.Text ~= text then
 		local color = if secondsLeft <= LOW_TIME then Theme.badText else Theme.ink
