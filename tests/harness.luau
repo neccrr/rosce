@@ -320,6 +320,9 @@ function harness.reset()
 			old:Destroy()
 		end
 	end
+	for _, sound in game:GetService("SoundService"):GetChildren() do
+		sound:Destroy()
+	end
 	local remotes = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
 	if remotes then
 		remotes:Destroy()
