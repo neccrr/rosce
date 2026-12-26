@@ -34,6 +34,7 @@ type Walker = {
 	goal: PatientRoutes.Goal,
 	plan: PatientRoutes.Plan,
 	leaving: boolean,
+	arrivesAt: number,
 	placed: boolean, -- the server has put the model at the end of its route
 }
 
@@ -110,6 +111,7 @@ local function publish(walker: Walker)
 	model:SetAttribute("Shape", route.shape)
 	-- Last, because the clients wait for this one.
 	model:SetAttribute("StartedAt", route.startedAt)
+	walker.arrivesAt = route.startedAt + PatientRoutes.duration(route)
 	walker.placed = false
 end
 
@@ -134,6 +136,7 @@ function PatientService.sync(wish: Wish, now: number)
 			goal = goal,
 			plan = PatientRoutes.enter(goal, now),
 			leaving = false,
+			arrivesAt = 0, -- set by `publish`
 			placed = false,
 		}
 		walkers[wish.id] = created
@@ -157,22 +160,22 @@ end
 
 function PatientService.hasArrived(id: string, now: number): boolean
 	local walker = walkers[id]
-	return walker == nil or PatientRoutes.at(walker.plan.route, now).arrived
+	return walker == nil or now >= walker.arrivesAt
 end
 
 -- Call this a few times a second.
 function PatientService.tick(now: number)
-	for id, walker in table.clone(walkers) do
-		local moment = PatientRoutes.at(walker.plan.route, now)
-		if not moment.arrived then
+	for id, walker in walkers do
+		if now < walker.arrivesAt then
 			continue
 		elseif walker.leaving then
 			walker.model:Destroy()
 			walkers[id] = nil
 		elseif not walker.placed then
 			-- For players who join later, and for anything on the server that looks.
+			local route = walker.plan.route
 			walker.placed = true
-			walker.body.root.CFrame = RigMotion.rootFrame(walker.body, moment.surface, moment.to)
+			walker.body.root.CFrame = RigMotion.rootFrame(walker.body, route.final, route.shape)
 		end
 	end
 	-- Someone who waited gets the spot when it becomes free.
@@ -180,12 +183,12 @@ function PatientService.tick(now: number)
 		local goal = walker.goal
 		if
 			goal.turn > 1
+			and goal.place ~= "Reception"
 			and not walker.leaving
+			and now >= walker.arrivesAt
 			and freeTurn(goal.place, goal.spot, walker.id) < goal.turn
 		then
-			if goal.place ~= "Reception" and PatientRoutes.at(walker.plan.route, now).arrived then
-				send(walker, goal.place, goal.spot, now)
-			end
+			send(walker, goal.place, goal.spot, now)
 		end
 	end
 end

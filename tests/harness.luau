@@ -318,6 +318,11 @@ function harness.context()
 		environment.Random = RandomLibrary
 		environment.TweenInfo = TweenInfoLibrary
 		environment.os = { clock = clock, time = os.time, date = os.date }
+		environment.debug = {
+			traceback = debug.traceback,
+			profilebegin = function() end,
+			profileend = function() end,
+		}
 		environment.warn = function(...)
 			table.insert(harness.warnings, table.concat({ ... }, " "))
 		end

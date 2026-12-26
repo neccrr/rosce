@@ -701,6 +701,7 @@ return function(test, equal)
 		end
 		table.insert(goals, { place = "Exit", spot = "", turn = 1 })
 		for _ = 1, 60 do
+			local used = {}
 			local now = 0
 			local plan = PatientRoutes.enter(goals[math.random(#goals)], now)
 			for _ = 1, 6 do
@@ -714,6 +715,14 @@ return function(test, equal)
 				equal(#points, #route.points)
 				local duration = PatientRoutes.duration(route)
 				equal(PatientRoutes.at(route, now + duration + 0.01).arrived, true)
+				-- Filling the same table again gives the same answer as a new one.
+				local moment, part = PatientRoutes.at(route, now)
+				local again, samePart = PatientRoutes.at(route, now, used)
+				equal(again, used)
+				equal(samePart, part)
+				for _, key in { "surface", "from", "to", "share", "distance", "arrived" } do
+					equal(again[key], moment[key], key)
+				end
 				local before = PatientRoutes.at(route, now).surface.Position
 				local after = PatientRoutes.at(route, now + 0.05).surface.Position
 				assert((after - before).Magnitude < 1.5, "no jump at the start")

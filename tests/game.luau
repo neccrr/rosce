@@ -220,6 +220,27 @@ return function(test, equal)
 		assert(string.match(face.Text, "^%d%d:%d%d$"), face.Text)
 	end)
 
+	test("a new camera replaces the old one, which is let go", function()
+		local old = harness.Workspace.CurrentCamera
+		local function listeners(camera)
+			local count = 0
+			for _ in harness.signal(camera, "Changed:ViewportSize").handlers do
+				count += 1
+			end
+			return count
+		end
+		assert(listeners(old) > 0, "listens")
+		local new = harness.roblox.Instance.new("Camera")
+		new.ViewportSize = old.ViewportSize
+		new.Parent = harness.Workspace
+		harness.Workspace.CurrentCamera = new
+		harness.signal(harness.Workspace, "Changed:CurrentCamera"):Fire()
+		harness.settle(WAIT)
+		equal(listeners(old), 0)
+		assert(listeners(new) > 0, "listens to the new one") -- other test files may too
+		old:Destroy()
+	end)
+
 	test("choosing a station shows the way, and it starts only inside the room", function()
 		press("Thorax")
 		equal(received.GoToRoom[2], "Thorax")
@@ -241,6 +262,9 @@ return function(test, equal)
 		walkTo(room("Thorax").Furniture.ExaminerSpot.CFrame)
 		frames(3)
 		equal(guide.Marker.Enabled, false)
+		for _, item in guide:GetChildren() do
+			assert(not item:IsA("BasePart") or item.Transparency == 1, "the arrows are out")
+		end
 		equal(#guide:GetDescendants(), made, "nothing is made while it moves")
 		walkTo(harness.roblox.CFrame.new(0, 3, 0))
 		received.StationStarted = nil

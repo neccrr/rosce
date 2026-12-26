@@ -89,6 +89,7 @@ function Build.part(
 	part.Shape = settings.shape or Enum.PartType.Block
 	part.Transparency = settings.transparency or 0
 	part.CanCollide = settings.collide ~= false
+	part.CanTouch = false -- nothing in the hospital reacts to being touched
 	-- Small things cast no shadow, which keeps phones fast.
 	part.CastShadow = part.CanCollide and part.Transparency < 1
 	part.Parent = parent

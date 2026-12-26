@@ -170,6 +170,7 @@ function Rig.build(name: string, look: Look): Model
 	local function onHead(label: string, wide: Vector3, offset: Vector3, color: Color3)
 		local extra = part(model, label, wide * size, head.CFrame * CFrame.new(offset * size), color)
 		round(extra, Enum.MeshType.Sphere)
+		extra.CastShadow = false -- the head's own shadow is enough
 		local weld = Instance.new("Weld")
 		weld.Part0 = head
 		weld.Part1 = extra

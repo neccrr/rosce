@@ -22,6 +22,10 @@ local START = 2.5 -- studs in front of the player
 local NEAR, FAR = 6, 13 -- fades out between these distances
 local REPLAN_SECONDS = 0.12
 local MARKER_HEIGHT = 6.4
+local STILL = 0.1 -- studs; a player who moved less needs no new path
+-- The two halves of a chevron.
+local LEFT = CFrame.new(-0.36, 0, 0) * CFrame.Angles(0, math.rad(40), 0)
+local RIGHT = CFrame.new(0.36, 0, 0) * CFrame.Angles(0, math.rad(-40), 0)
 
 type Chevron = { left: Part, right: Part }
 
@@ -39,8 +43,10 @@ local isWanted = true -- the path on the floor; the marker always shows
 local target: Vector3? = nil
 local title = ""
 local path: { Vector3 } = {}
+local pathLength = 0
+local planned: Vector3? = nil -- where the player was for this path; nil asks for a new one
 local shownShare = -1
-local shownText = ""
+local shownMetres = -1
 local sincePlan = 0
 local clock = 0
 
@@ -134,6 +140,7 @@ end
 -- Lays the beams along a new path. The ones that are not needed go out.
 local function lay(root: Part, goal: Vector3, from: Vector3)
 	path = WayPath.find(from, goal)
+	pathLength = WayPath.length(path)
 	for index, attachment in attachments do
 		local point = path[index]
 		if point then
@@ -162,19 +169,18 @@ local function setShare(share: number)
 end
 
 local function moveChevrons()
-	local length = WayPath.length(path)
 	local shift = (clock * SPEED) % SPACING
 	for index, chevron in chevrons do
 		local distance = START + shift + (index - 1) * SPACING
 		local clear = 1
-		if isWanted and shownShare > 0 and distance < length then
+		if isWanted and shownShare > 0 and distance < pathLength then
 			-- They come in at the feet and go out at the far end.
 			local reach =
-				math.min(distance - START, (CHEVRONS * SPACING + START - distance), length - distance)
+				math.min(distance - START, CHEVRONS * SPACING + START - distance, pathLength - distance)
 			clear = 1 - shownShare * math.clamp(reach / SPACING, 0, 1) * 0.9
 			local place = WayPath.at(path, distance) + Vector3.yAxis * (FLOOR + 0.04)
-			chevron.left.CFrame = place * CFrame.new(-0.36, 0, 0) * CFrame.Angles(0, math.rad(40), 0)
-			chevron.right.CFrame = place * CFrame.new(0.36, 0, 0) * CFrame.Angles(0, math.rad(-40), 0)
+			chevron.left.CFrame = place * LEFT
+			chevron.right.CFrame = place * RIGHT
 		end
 		chevron.left.Transparency = clear
 		chevron.right.Transparency = clear
@@ -188,7 +194,11 @@ local function update(delta: number)
 	end
 	local body = rootPart()
 	if not body then
-		setShare(0)
+		if shownShare ~= 0 then
+			setShare(0)
+			moveChevrons()
+			planned = nil
+		end
 		return
 	end
 	clock += delta
@@ -196,14 +206,23 @@ local function update(delta: number)
 	local here = body.CFrame.Position
 	if sincePlan >= REPLAN_SECONDS then
 		sincePlan = 0
-		lay(root, goal, here)
-		local distance = WayPath.length(path)
-		local text = `{title} · {math.round(distance)}m`
-		if text ~= shownText then
-			shownText = text
-			label.Text = text
+		if not planned or (here - planned).Magnitude > STILL then
+			planned = here
+			lay(root, goal, here)
+			local metres = math.round(pathLength)
+			if metres ~= shownMetres then
+				shownMetres = metres
+				label.Text = `{title} · {metres}m`
+			end
+			local before = shownShare
+			setShare(math.clamp((pathLength - NEAR) / (FAR - NEAR), 0, 1))
+			if shownShare == 0 and before ~= 0 then
+				moveChevrons() -- the last time, to put them out
+			end
 		end
-		setShare(math.clamp((distance - NEAR) / (FAR - NEAR), 0, 1))
+	end
+	if shownShare <= 0 then
+		return -- arrived: nothing to see, nothing to do
 	end
 	moveChevrons()
 	billboard.StudsOffset = Vector3.new(0, MARKER_HEIGHT + math.sin(clock * 2.4) * 0.25, 0)
@@ -220,11 +239,11 @@ function WayfinderController.point(place: Vector3?, text: string)
 	end
 	local root = guide or build()
 	guide = root
-	local isNew = target ~= place
+	local isNew = target ~= place or title ~= text
 	target, title = place, text
 	if isNew then
 		root.CFrame = CFrame.new(place)
-		sincePlan = REPLAN_SECONDS -- plans the way in the next frame
+		sincePlan, planned, shownMetres = REPLAN_SECONDS, nil, -1 -- plans the way at once
 	end
 	root.Parent = Workspace
 	update(0)
@@ -232,7 +251,7 @@ end
 
 function WayfinderController.setPath(on: boolean)
 	isWanted = on
-	sincePlan = REPLAN_SECONDS
+	sincePlan, planned = REPLAN_SECONDS, nil
 end
 
 function WayfinderController.hasPath(): boolean
@@ -240,7 +259,11 @@ function WayfinderController.hasPath(): boolean
 end
 
 function WayfinderController.start()
-	RunService.RenderStepped:Connect(update)
+	RunService.RenderStepped:Connect(function(delta)
+		debug.profilebegin("Wayfinder")
+		update(delta)
+		debug.profileend()
+	end)
 end
 
 return WayfinderController

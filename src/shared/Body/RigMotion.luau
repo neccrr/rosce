@@ -28,11 +28,14 @@ both("Shoulder", Vector3.new(0, 0, 9), lying)
 
 local POSES: { [string]: Angles } = { Stand = standing, Sit = sitting, Lie = lying }
 
+type Joint = { motor: Motor6D, rest: CFrame }
+
 export type Body = {
 	root: BasePart,
 	height: number, -- of the root part above the floor
 	scale: number,
-	joints: { [string]: { motor: Motor6D, rest: CFrame } },
+	joints: { [string]: Joint },
+	walking: boolean, -- only the arms and legs still have to move
 }
 
 local RigMotion = {}
@@ -51,7 +54,13 @@ function RigMotion.body(model: Model): Body?
 		end
 	end
 	local height = humanoid.HipHeight + root.Size.Y / 2
-	return { root = root, height = height, scale = height / Rig.rootHeight, joints = joints }
+	return {
+		root = root,
+		height = height,
+		scale = height / Rig.rootHeight,
+		joints = joints,
+		walking = false,
+	}
 end
 
 function RigMotion.count(body: Body): number
@@ -74,34 +83,47 @@ function RigMotion.rootFrame(body: Body, surface: CFrame, shape: string): CFrame
 	return surface * CFrame.new(0, body.height, 0)
 end
 
--- The joint angles while walking, after `distance` studs.
-local function walking(distance: number, scale: number): Angles
-	local phase = distance / (STRIDE * scale) * 2 * math.pi
-	local swing = math.sin(phase)
-	return {
-		RightHip = Vector3.new(swing * 30, 0, 0),
-		LeftHip = Vector3.new(-swing * 30, 0, 0),
-		-- A knee bends while its leg comes forward.
-		RightKnee = Vector3.new(-math.max(0, math.cos(phase)) * 42, 0, 0),
-		LeftKnee = Vector3.new(-math.max(0, -math.cos(phase)) * 42, 0, 0),
-		RightShoulder = Vector3.new(-swing * 26, 0, 4),
-		LeftShoulder = Vector3.new(swing * 26, 0, -4),
-		RightElbow = Vector3.new(16, 0, 0),
-		LeftElbow = Vector3.new(16, 0, 0),
-	}
+local function turn(joint: Joint?, x: number, y: number, z: number)
+	if joint then
+		joint.motor.C0 = joint.rest * CFrame.Angles(math.rad(x), math.rad(y), math.rad(z))
+	end
+end
+
+-- Turns the arms and legs for walking, after `distance` studs. This runs every frame for
+-- every patient, so it makes no tables and leaves the other joints alone.
+local function walk(body: Body, distance: number)
+	local joints = body.joints
+	if not body.walking then
+		body.walking = true
+		for _, joint in joints do
+			joint.motor.C0 = joint.rest
+		end
+	end
+	local phase = distance / (STRIDE * body.scale) * 2 * math.pi
+	local swing, lift = math.sin(phase), math.cos(phase)
+	turn(joints.RightHip, swing * 30, 0, 0)
+	turn(joints.LeftHip, -swing * 30, 0, 0)
+	-- A knee bends while its leg comes forward.
+	turn(joints.RightKnee, -math.max(0, lift) * 42, 0, 0)
+	turn(joints.LeftKnee, -math.max(0, -lift) * 42, 0, 0)
+	turn(joints.RightShoulder, -swing * 26, 0, 4)
+	turn(joints.LeftShoulder, swing * 26, 0, -4)
+	turn(joints.RightElbow, 16, 0, 0)
+	turn(joints.LeftElbow, 16, 0, 0)
 end
 
 -- Turns the joints part of the way (0 to 1) from one posture to another. `distance` is
 -- set while walking.
 function RigMotion.pose(body: Body, from: string, to: string, share: number, distance: number?)
-	local first = POSES[from]
-	local second = if distance then walking(distance, body.scale) else POSES[to]
+	if distance then
+		walk(body, distance)
+		return
+	end
+	body.walking = false
+	local first, second = POSES[from], POSES[to]
 	for name, joint in body.joints do
-		local a = first[name] or Vector3.zero
-		local b = second[name] or Vector3.zero
-		local angles = if distance then b else a:Lerp(b, share)
-		joint.motor.C0 = joint.rest
-			* CFrame.Angles(math.rad(angles.X), math.rad(angles.Y), math.rad(angles.Z))
+		local angles = (first[name] or Vector3.zero):Lerp(second[name] or Vector3.zero, share)
+		turn(joint, angles.X, angles.Y, angles.Z)
 	end
 end
 

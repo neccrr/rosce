@@ -21,6 +21,8 @@ export type Route = {
 	fromShape: string,
 	final: CFrame, -- the surface the patient ends on
 	shape: string,
+	lengths: { number }, -- of each part of the way
+	total: number,
 }
 
 -- A way in: the corridor first, then the door, and so on to the spot.
@@ -114,6 +116,32 @@ local function slice(chain: Chain, last: number): Chain
 	return table.move(chain, 1, last, 1, {})
 end
 
+-- The length of the way is worked out once, because `at` is asked for every frame.
+function PatientRoutes.route(
+	points: { Vector3 },
+	startedAt: number,
+	from: CFrame?,
+	fromShape: string,
+	final: CFrame,
+	shape: string
+): Route
+	local lengths, total = {}, 0
+	for index = 1, #points - 1 do
+		lengths[index] = (points[index + 1] - points[index]).Magnitude
+		total += lengths[index]
+	end
+	return {
+		points = points,
+		startedAt = startedAt,
+		from = from,
+		fromShape = fromShape,
+		final = final,
+		shape = shape,
+		lengths = lengths,
+		total = total,
+	}
+end
+
 -- Plans the way from `here`, which hangs on the end of `back`, to a goal.
 local function plan(here: Vector3, back: Chain, goal: Goal, from: CFrame?, shape: string, now: number): Plan
 	local target, final, finalShape = wayTo(goal)
@@ -140,14 +168,7 @@ local function plan(here: Vector3, back: Chain, goal: Goal, from: CFrame?, shape
 	-- Once there, the way back starts at the step before the last one.
 	table.insert(chains, slice(target, #target - 1))
 	return {
-		route = {
-			points = points,
-			startedAt = now,
-			from = from,
-			fromShape = shape,
-			final = final,
-			shape = finalShape,
-		},
+		route = PatientRoutes.route(points, now, from, shape, final, finalShape),
 		chains = chains,
 	}
 end
@@ -158,59 +179,54 @@ function PatientRoutes.enter(goal: Goal, now: number): Plan
 	return plan(ClinicLayout.entrance, slice(way, #way - 1), goal, nil, "Stand", now)
 end
 
-local function lengths(route: Route): ({ number }, number)
-	local list, total = {}, 0
-	for index = 1, #route.points - 1 do
-		local length = (route.points[index + 1] - route.points[index]).Magnitude
-		table.insert(list, length)
-		total += length
-	end
-	return list, total
-end
-
 -- Seconds until the patient has arrived and settled.
 function PatientRoutes.duration(route: Route): number
-	local _, total = lengths(route)
-	return (if route.from then CHANGE_SECONDS else 0) + total / ClinicConfig.patientSpeed + CHANGE_SECONDS
+	local walk = route.total / ClinicConfig.patientSpeed
+	return (if route.from then CHANGE_SECONDS else 0) + walk + CHANGE_SECONDS
 end
 
--- Where the patient is at a moment, and the part of the route it is on.
-function PatientRoutes.at(route: Route, now: number): (Moment, number)
+local function fill(
+	moment: Moment,
+	surface: CFrame,
+	from: string,
+	to: string,
+	share: number,
+	distance: number?,
+	arrived: boolean
+): Moment
+	moment.surface = surface
+	moment.from, moment.to = from, to
+	moment.share = share
+	moment.distance = distance
+	moment.arrived = arrived
+	return moment
+end
+
+-- Where the patient is at a moment, and the part of the route it is on. Whoever asks
+-- every frame passes the same `into` again, so that no new table is made.
+function PatientRoutes.at(route: Route, now: number, into: Moment?): (Moment, number)
+	local moment: Moment = into or ({} :: any)
 	local points = route.points
-	local list, total = lengths(route)
+	local total = route.total
 	local time = math.max(0, now - route.startedAt)
 	local from = route.from
 	if from then
 		if time < CHANGE_SECONDS then
 			local share = time / CHANGE_SECONDS
 			local up = look(points[1], points[2] or points[1])
-			return {
-				surface = from:Lerp(up, share),
-				from = route.fromShape,
-				to = "Stand",
-				share = share,
-				arrived = false,
-			},
-				1
+			return fill(moment, from:Lerp(up, share), route.fromShape, "Stand", share, nil, false), 1
 		end
 		time -= CHANGE_SECONDS
 	end
 	local distance = time * ClinicConfig.patientSpeed
 	if distance < total then
 		local left = distance
-		for index, length in list do
+		for index, length in route.lengths do
 			if left < length then
 				local a, b = points[index], points[index + 1]
 				local place = a:Lerp(b, left / length)
-				return {
-					surface = CFrame.lookAt(place, place + (b - a)),
-					from = "Stand",
-					to = "Stand",
-					share = 1,
-					distance = distance,
-					arrived = false,
-				},
-					index
+				local surface = CFrame.lookAt(place, place + (b - a))
+				return fill(moment, surface, "Stand", "Stand", 1, distance, false), index
 			end
 			left -= length
 		end
@@ -219,14 +235,8 @@ function PatientRoutes.at(route: Route, now: number): (Moment, number)
 	local share = math.clamp(settling / CHANGE_SECONDS, 0, 1)
 	local last = points[#points]
 	local standing = look(points[#points - 1] or last, last)
-	return {
-		surface = (standing.Rotation + last):Lerp(route.final, share),
-		from = "Stand",
-		to = route.shape,
-		share = share,
-		arrived = share >= 1,
-	},
-		#points
+	local surface = (standing.Rotation + last):Lerp(route.final, share)
+	return fill(moment, surface, "Stand", route.shape, share, nil, share >= 1), #points
 end
 
 -- Changes the goal, also halfway: the patient turns around and never walks through a wall.

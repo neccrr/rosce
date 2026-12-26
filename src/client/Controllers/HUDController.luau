@@ -291,9 +291,10 @@ end
 
 function HUDController.setClock(self: HUD, secondsLeft: number?)
 	self.clock.Visible = secondsLeft ~= nil
-	if secondsLeft then
+	local text = if secondsLeft then Make.clock(secondsLeft) else ""
+	if secondsLeft and self.clock.Label.Text ~= text then
 		local color = if secondsLeft <= LOW_TIME then Theme.badText else Theme.ink
-		self.clock.Label.Text = Make.clock(secondsLeft)
+		self.clock.Label.Text = text
 		self.clock.Label.TextColor3 = color
 		Icons.paint(self.clock.Icon, color)
 	end

@@ -13,52 +13,57 @@ local RigMotion = require(Shared.Body.RigMotion)
 type Actor = {
 	body: RigMotion.Body,
 	route: PatientRoutes.Route,
+	moment: PatientRoutes.Moment, -- filled again every frame
 	still: boolean, -- arrived and drawn
 	steps: Sound?,
 }
 
 local HEARING = 45 -- studs
+local FAR = 90 -- studs from the camera; patients further away move in larger steps
+local FAR_SECONDS = 1 / 15
+local SCAN_SECONDS = 0.1 -- between looks for patients who came or went
 
 local PatientActors = {}
 
 local actors: { [Model]: Actor } = {}
 local folder: Instance
+local sinceScan, sinceFar = SCAN_SECONDS, 0
 
 local function readRoute(model: Model): PatientRoutes.Route
 	local function read(name: string): any
 		return model:GetAttribute(name)
 	end
-	return {
-		points = PatientRoutes.decode(read("Points")),
-		startedAt = read("StartedAt"),
-		from = read("From"),
-		fromShape = read("FromShape"),
-		final = read("Final"),
-		shape = read("Shape"),
-	}
+	return PatientRoutes.route(
+		PatientRoutes.decode(read("Points")),
+		read("StartedAt"),
+		read("From"),
+		read("FromShape"),
+		read("Final"),
+		read("Shape")
+	)
 end
 
--- The actor for a model with its newest route, or nil while the model is still loading.
-local function actorOf(model: Model): Actor?
-	local startedAt = model:GetAttribute("StartedAt")
-	if not startedAt then
-		return nil
-	end
-	local known = actors[model]
-	if known then
-		if known.route.startedAt ~= startedAt then
-			known.route = readRoute(model)
-			known.still = false
-		end
-		return known
+-- Takes in a patient once all its parts have arrived.
+local function welcome(model: Model)
+	if actors[model] or not model:GetAttribute("StartedAt") then
+		return
 	end
 	local body = RigMotion.body(model)
-	if not body or RigMotion.count(body) < (model:GetAttribute("Joints") :: number) then
-		return nil
+	if body and RigMotion.count(body) >= (model:GetAttribute("Joints") :: number) then
+		actors[model] =
+			{ body = body, route = readRoute(model), moment = {} :: any, still = false, steps = nil }
 	end
-	local actor: Actor = { body = body, route = readRoute(model), still = false }
-	actors[model] = actor
-	return actor
+end
+
+local function scan()
+	for model in actors do
+		if model.Parent == nil then
+			actors[model] = nil
+		end
+	end
+	for _, model in folder:GetChildren() do
+		welcome(model :: Model)
+	end
 end
 
 local function footsteps(actor: Actor, walking: boolean)
@@ -74,27 +79,45 @@ local function footsteps(actor: Actor, walking: boolean)
 	end
 end
 
-local function update()
+local function play(actor: Actor, now: number)
+	local moment = PatientRoutes.at(actor.route, now, actor.moment)
+	local body = actor.body
+	local after = RigMotion.rootFrame(body, moment.surface, moment.to)
+	body.root.CFrame = if moment.from == moment.to
+		then after
+		else RigMotion.rootFrame(body, moment.surface, moment.from):Lerp(after, moment.share)
+	RigMotion.pose(body, moment.from, moment.to, moment.share, moment.distance)
+	footsteps(actor, moment.distance ~= nil)
+	actor.still = moment.arrived
+end
+
+-- Runs every frame, so it makes no tables and skips everyone who sits, lies or waits.
+local function update(delta: number)
+	debug.profilebegin("PatientActors")
+	sinceScan += delta
+	if sinceScan >= SCAN_SECONDS then
+		sinceScan = 0
+		scan()
+	end
+	sinceFar += delta
+	local isFarTurn = sinceFar >= FAR_SECONDS
+	if isFarTurn then
+		sinceFar = 0
+	end
 	local now = Workspace:GetServerTimeNow()
-	for model in actors do
-		if model.Parent == nil then
-			actors[model] = nil
+	local camera = Workspace.CurrentCamera
+	local eye = if camera then camera.CFrame.Position else Vector3.zero
+	for model, actor in actors do
+		local startedAt = model:GetAttribute("StartedAt")
+		if startedAt ~= actor.route.startedAt then
+			actor.route = readRoute(model)
+			actor.still = false
+		end
+		if not actor.still and (isFarTurn or (actor.body.root.CFrame.Position - eye).Magnitude < FAR) then
+			play(actor, now)
 		end
 	end
-	for _, model in folder:GetChildren() do
-		local actor = actorOf(model :: Model)
-		if not actor or actor.still then
-			continue
-		end
-		local moment = PatientRoutes.at(actor.route, now)
-		local body = actor.body
-		local before = RigMotion.rootFrame(body, moment.surface, moment.from)
-		local after = RigMotion.rootFrame(body, moment.surface, moment.to)
-		body.root.CFrame = before:Lerp(after, moment.share)
-		RigMotion.pose(body, moment.from, moment.to, moment.share, moment.distance)
-		footsteps(actor, moment.distance ~= nil)
-		actor.still = moment.arrived
-	end
+	debug.profileend()
 end
 
 -- The model of a patient, once it is here.

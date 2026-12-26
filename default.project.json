@@ -16,7 +16,10 @@
       }
     },
     "Workspace": {
-      "$properties": { "StreamingEnabled": false }
+      "$properties": {
+        "StreamingEnabled": false,
+        "PlayerCharacterDestroyBehavior": "Enabled"
+      }
     },
     "TextChatService": {
       "$properties": { "ChatVersion": "TextChatService" },

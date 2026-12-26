@@ -255,6 +255,43 @@ return function(test, equal)
 		equal(screens.OsceGui.Root:FindFirstChild("Lobby"), nil)
 	end)
 
+	test("the patient walks in on this player's screen, near or far, and then rests", function()
+		local model = harness.Workspace.ClinicPatients:GetChildren()[1]
+		local root = model.HumanoidRootPart
+		local hip = model:FindFirstChild("RightHip", true)
+		local camera = harness.Workspace.CurrentCamera
+		local function frame(seconds)
+			harness.advance(seconds)
+			harness.signal(harness.game:GetService("RunService"), "RenderStepped"):Fire(seconds)
+		end
+		camera.CFrame = root.CFrame
+		frame(0.1)
+		local before, stride = root.CFrame.Position, hip.C0
+		frame(0.05)
+		assert((root.CFrame.Position - before).Magnitude > 0.1, "walks")
+		assert(hip.C0 ~= stride, "moves the legs")
+		-- Far from the camera not every frame counts, but the place stays right.
+		camera.CFrame += harness.roblox.Vector3.new(0, 500, 0)
+		frame(0.1)
+		before = root.CFrame.Position
+		frame(0.01)
+		equal(root.CFrame.Position, before)
+		frame(0.1)
+		assert((root.CFrame.Position - before).Magnitude > 0.5, "keeps up")
+		camera.CFrame = root.CFrame
+		for _ = 1, 3 do
+			frame(20)
+		end
+		local final = model:GetAttribute("Final").Position
+		local away = root.CFrame.Position - final
+		assert(harness.roblox.Vector3.new(away.X, 0, away.Z).Magnitude < 0.01, "at the seat")
+		-- At rest it costs nothing: whatever moves the model is not put right.
+		root.CFrame += harness.roblox.Vector3.yAxis
+		before = root.CFrame.Position
+		frame(0.1)
+		equal(root.CFrame.Position, before)
+	end)
+
 	test("a station cannot start during a shift, and actions need the right room", function()
 		received.GoToRoom = nil
 		remotes.StartSession:FireServer("Practice", "Thorax")

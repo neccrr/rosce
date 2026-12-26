@@ -282,10 +282,15 @@ local function fit()
 	end
 end
 
+local watching: RBXScriptConnection? = nil
 local function watchCamera()
+	if watching then
+		watching:Disconnect()
+		watching = nil
+	end
 	local camera = Workspace.CurrentCamera
 	if camera then
-		camera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
+		watching = camera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
 	end
 	fit()
 end
